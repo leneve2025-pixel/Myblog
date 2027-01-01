@@ -10,30 +10,72 @@
     <meta property="og:site_name" content="xiaohaiblog.dpdns.org">
     <meta property="og:title" content="xiaohaiblog.dpdns.org · 小海的博客">
     <meta property="og:description" content="xiaohaiblog.dpdns.org · 小海的个人博客，分享文章、想法与项目；配套 XPAX 反馈站。">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('blog_theme');
+                if (t !== 'light' && t !== 'dark') {
+                    t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+                }
+                document.documentElement.setAttribute('data-theme', t);
+            } catch (e) { /* ignore */ }
+        })();
+    </script>
     <style>
         /* ============================================================
            MD3 深色主题设计系统（Material Design 3 + 毛玻璃）
            背景 #0F0F0F / 文字 #E8EAED / 品牌蓝 #1A73E8
            ============================================================ */
-        :root {
-            --bg: #0F0F0F;
-            --surface-glass: rgba(255, 255, 255, 0.045);
-            --surface-solid: #1B1B1D;
-            --surface-hover: rgba(255, 255, 255, 0.07);
-            --border: rgba(255, 255, 255, 0.09);
-            --text-primary: #E8EAED;
-            --text-secondary: #9AA0A6;
+        /* 浅色主题（默认） */
+        :root, [data-theme="light"] {
+            --bg: #F1F4F9;
+            --surface-glass: rgba(255, 255, 255, 0.78);
+            --surface-solid: #FFFFFF;
+            --surface-hover: rgba(15, 23, 42, 0.06);
+            --border: rgba(15, 23, 42, 0.10);
+            --text-primary: #0F172A;
+            --text-secondary: #5B6575;
             --primary: #1A73E8;
-            --primary-hover: color-mix(in srgb, var(--primary) 82%, #FFFFFF);
-            --primary-container: rgba(26, 115, 232, 0.16);
-            --on-primary-container: #D2E3FC;
-            --error: #F28B82;
-            --error-container: rgba(242, 139, 130, 0.14);
-            --success: #81C995;
-            --info: #8AB4F8;
+            --primary-hover: color-mix(in srgb, var(--primary) 86%, #000000);
+            --primary-container: color-mix(in srgb, var(--primary) 12%, transparent);
+            --on-primary-container: color-mix(in srgb, var(--primary) 78%, #0B1220);
+            --error: #D93025;
+            --error-container: rgba(217, 48, 37, 0.10);
+            --on-error: #FFFFFF;
+            --success: #188038;
+            --info: #1A73E8;
+            --code-bg: rgba(15, 23, 42, 0.06);
+            --code-text: #8A4B00;
+            --overlay-bg: rgba(241, 244, 249, 0.72);
+            --scrim: rgba(15, 23, 42, 0.36);
             --radius-lg: 24px;
             --radius-md: 16px;
             --radius-pill: 999px;
+            --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.08);
+            --shadow-float: 0 14px 40px rgba(15, 23, 42, 0.14);
+        }
+        /* 深色主题 */
+        [data-theme="dark"] {
+            --bg: #0E1117;
+            --surface-glass: rgba(255, 255, 255, 0.045);
+            --surface-solid: #171C25;
+            --surface-hover: rgba(255, 255, 255, 0.07);
+            --border: rgba(255, 255, 255, 0.09);
+            --text-primary: #E6EBF3;
+            --text-secondary: #98A2B3;
+            --primary: #1A73E8;
+            --primary-hover: color-mix(in srgb, var(--primary) 82%, #FFFFFF);
+            --primary-container: color-mix(in srgb, var(--primary) 20%, transparent);
+            --on-primary-container: color-mix(in srgb, var(--primary) 45%, #FFFFFF);
+            --error: #F28B82;
+            --error-container: rgba(242, 139, 130, 0.14);
+            --on-error: #2A1210;
+            --success: #81C995;
+            --info: #8AB4F8;
+            --code-bg: rgba(255, 255, 255, 0.08);
+            --code-text: #FDE293;
+            --overlay-bg: rgba(12, 15, 21, 0.70);
+            --scrim: rgba(0, 0, 0, 0.55);
             --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.45);
             --shadow-float: 0 12px 40px rgba(0, 0, 0, 0.55);
         }
@@ -60,9 +102,9 @@
             z-index: 0;
             pointer-events: none;
             background:
-                radial-gradient(600px 320px at 15% -5%, rgba(26, 115, 232, 0.14), transparent 65%),
-                radial-gradient(700px 380px at 100% 0%, rgba(138, 180, 248, 0.08), transparent 60%),
-                rgba(15, 15, 15, 0.66);
+                radial-gradient(600px 320px at 15% -5%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 65%),
+                radial-gradient(700px 380px at 100% 0%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 60%),
+                var(--overlay-bg);
         }
         .container {
             position: relative;
@@ -115,7 +157,7 @@
             user-select: none;
         }
         .nav-links a:hover { background: var(--surface-hover); color: var(--text-primary); }
-        .nav-links a.active { background: var(--primary-container); color: var(--on-primary-container); border-color: rgba(26, 115, 232, 0.35); }
+        .nav-links a.active { background: var(--primary-container); color: var(--on-primary-container); border-color: color-mix(in srgb, var(--primary) 35%, transparent); }
         .nav-links a.active svg { color: var(--info); }
 
         /* ---------- 视图 ---------- */
@@ -163,9 +205,9 @@
         }
         .blog-card:hover {
             transform: translateY(-3px);
-            border-color: rgba(26, 115, 232, 0.45);
+            border-color: color-mix(in srgb, var(--primary) 45%, transparent);
             background: var(--surface-hover);
-            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+            box-shadow: var(--shadow-float);
         }
         .blog-card h3 {
             font-size: 19px;
@@ -206,7 +248,7 @@
         .meta svg { color: var(--text-secondary); }
         .summary {
             margin-top: 10px;
-            color: #C4C7C5;
+            color: var(--text-secondary);
             font-size: 14px;
             line-height: 1.6;
             font-weight: 300;
@@ -232,11 +274,11 @@
             margin-bottom: 18px;
             padding: 8px 16px;
             border-radius: var(--radius-pill);
-            border: 1px solid rgba(26, 115, 232, 0.3);
+            border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
             background: var(--primary-container);
             transition: background 0.18s;
         }
-        .detail-back:hover { background: rgba(26, 115, 232, 0.26); }
+        .detail-back:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
         .detail-title { font-size: 28px; font-weight: 700; line-height: 1.35; margin-bottom: 10px; }
         .detail-meta {
             font-size: 13.5px;
@@ -267,7 +309,7 @@
         .detail-content {
             font-size: 15.5px;
             line-height: 1.85;
-            color: #E3E5E7;
+            color: var(--text-primary);
             word-break: break-word;
             margin-bottom: 28px;
         }
@@ -285,15 +327,15 @@
         .detail-content ul { margin: 0 0 14px; padding-left: 22px; }
         .detail-content li { margin: 4px 0; }
         .detail-content code {
-            background: rgba(255, 255, 255, 0.08);
+            background: var(--code-bg);
             border: 1px solid var(--border);
             padding: 2px 7px;
             border-radius: 7px;
             font-size: 13.5px;
             font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
-            color: #FDE293;
+            color: var(--code-text);
         }
-        .detail-content strong { color: #FFFFFF; font-weight: 600; }
+        .detail-content strong { color: var(--text-primary); font-weight: 600; }
 
         /* ---------- 评论 ---------- */
         .comments-section {
@@ -317,7 +359,7 @@
         }
         .comment-author { font-weight: 600; font-size: 14px; color: var(--info); }
         .comment-time { font-size: 12px; color: var(--text-secondary); margin-left: 10px; }
-        .comment-content { margin-top: 6px; font-size: 14.5px; line-height: 1.65; color: #DADCE0; word-break: break-word; }
+        .comment-content { margin-top: 6px; font-size: 14.5px; line-height: 1.65; color: var(--text-primary); word-break: break-word; }
         .comment-delete {
             position: absolute;
             right: 0; top: 14px;
@@ -329,11 +371,11 @@
             gap: 4px;
             padding: 6px 10px;
             border-radius: var(--radius-pill);
-            border: 1px solid rgba(242, 139, 130, 0.3);
+            border: 1px solid color-mix(in srgb, var(--error) 32%, transparent);
             background: var(--error-container);
             transition: background 0.18s;
         }
-        .comment-delete:hover { background: rgba(242, 139, 130, 0.24); }
+        .comment-delete:hover { background: color-mix(in srgb, var(--error) 20%, transparent); }
         .comment-input-area { display: flex; gap: 10px; margin-top: 16px; align-items: center; flex-wrap: wrap; }
         .comment-input-area input {
             flex: 1;
@@ -378,8 +420,8 @@
             color: var(--text-primary);
         }
         .btn-outline:hover { background: var(--surface-hover); }
-        .btn-danger { background: var(--error); color: #200F0E; }
-        .btn-danger:hover { background: #FF9A92; }
+        .btn-danger { background: var(--error); color: var(--on-error); }
+        .btn-danger:hover { background: color-mix(in srgb, var(--error) 86%, #FFFFFF); }
         .btn-danger-ghost {
             background: var(--error-container);
             color: var(--error);
@@ -389,9 +431,9 @@
         .btn-info-ghost {
             background: var(--primary-container);
             color: var(--info);
-            border: 1px solid rgba(26, 115, 232, 0.35);
+            border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
         }
-        .btn-info-ghost:hover { background: rgba(26, 115, 232, 0.26); }
+        .btn-info-ghost:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
         .btn-sm { padding: 7px 16px; font-size: 13px; }
 
         /* ---------- 输入框 ---------- */
@@ -464,12 +506,12 @@
         .detail-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
         .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
         .invite-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; letter-spacing: .04em; font-size: 14.5px; word-break: break-all; }
-        .draft-mask { display: none; position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 18px; }
+        .draft-mask { display: none; position: fixed; inset: 0; z-index: 200; background: var(--scrim); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 18px; }
         .draft-mask.show { display: flex; }
         .draft-card { width: min(480px, 100%); background: var(--surface-solid, #1B1B1D); border: 1px solid var(--border, #333); border-radius: 22px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
         .draft-card h4 { margin: 0 0 8px; font-size: 17px; }
         .draft-card .draft-meta { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 10px; word-break: break-all; }
-        .draft-card .draft-preview { font-size: 13.5px; color: var(--text-primary); background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px 14px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+        .draft-card .draft-preview { font-size: 13.5px; color: var(--text-primary); background: var(--code-bg); border-radius: 14px; padding: 12px 14px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
         .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
@@ -565,7 +607,7 @@
             gap: 10px;
             padding: 13px 20px;
             border-radius: var(--radius-pill);
-            background: #26282B;
+            background: var(--surface-solid);
             color: var(--text-primary);
             font-size: 14px;
             border: 1px solid var(--border);
@@ -575,11 +617,11 @@
             max-width: 78vw;
         }
         .toast svg { flex-shrink: 0; }
-        .toast.success { border-color: rgba(129, 201, 149, 0.4); }
+        .toast.success { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
         .toast.success svg { color: var(--success); }
-        .toast.error { border-color: rgba(242, 139, 130, 0.4); }
+        .toast.error { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
         .toast.error svg { color: var(--error); }
-        .toast.info { border-color: rgba(138, 180, 248, 0.4); }
+        .toast.info { border-color: color-mix(in srgb, var(--info) 45%, transparent); }
         .toast.info svg { color: var(--info); }
         @keyframes slideUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 
@@ -599,7 +641,7 @@
         #loading-screen.hidden { opacity: 0; pointer-events: none; }
         .spinner {
             width: 46px; height: 46px;
-            border: 4px solid rgba(255, 255, 255, 0.08);
+            border: 4px solid var(--border);
             border-top-color: var(--primary);
             border-radius: 50%;
             animation: spin 0.8s linear infinite;
@@ -622,8 +664,8 @@
             .toast { max-width: 100%; }
         }
         .site-footer { max-width: 880px; margin: 0 auto 26px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; color: var(--text-secondary); font-size: 13px; border-top: 1px solid var(--border); }
-        .site-footer a { color: var(--info); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 999px; background: var(--primary-container); border: 1px solid rgba(26, 115, 232, 0.35); font-weight: 600; transition: all 0.25s; }
-        .site-footer a:hover { background: rgba(26, 115, 232, 0.28); transform: translateY(-2px); }
+        .site-footer a { color: var(--info); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 999px; background: var(--primary-container); border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); font-weight: 600; transition: all 0.25s; }
+        .site-footer a:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); transform: translateY(-2px); }
     </style>
 </head>
 <body>
@@ -657,6 +699,7 @@
             <a data-view="admin"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 管理</a>
             <a data-view="post-delete" id="nav-delete" style="display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg> 删除文章</a>
             <a href="https://xpax.onrender.com" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> 反馈</a>
+            <a href="#" id="theme-toggle" onclick="toggleTheme();return false;" title="切换深色 / 浅色模式"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg> <span id="theme-toggle-label">深色</span></a>
         </nav>
     </header>
     <main class="main-content">
@@ -1069,6 +1112,25 @@
         themeColor = color;
         document.documentElement.style.setProperty('--primary', color);
     }
+
+    // ============================================================
+    //  深色 / 浅色主题切换（保存在 localStorage，键名 blog_theme）
+    // ============================================================
+    function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    }
+    function updateThemeToggle() {
+        const label = document.getElementById('theme-toggle-label');
+        if (label) label.textContent = currentTheme() === 'dark' ? '浅色' : '深色';
+    }
+    function toggleTheme() {
+        const next = currentTheme() === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('blog_theme', next); } catch (e) {}
+        updateThemeToggle();
+        showToast(next === 'dark' ? '已切换到深色模式' : '已切换到浅色模式', 'info');
+    }
+    window.toggleTheme = toggleTheme;
 
     // ============================================================
     //  草稿管理（本地 localStorage，刷新 / 退出自动保存；下次进入可选择删除或使用）
@@ -2255,6 +2317,7 @@
 
     window.onload = async function() {
         showLoading();
+        updateThemeToggle();
         handleOAuthQuery();
         const slowTimer = setTimeout(() => {
             const p = document.querySelector('#loading-screen p');
