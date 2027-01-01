@@ -1420,9 +1420,10 @@
                         ghBindBtn.style.display = 'none';
                         ghUnbindBtn.style.display = 'none';
                     } else if (currentUser.githubBound) {
-                        ghStatusEl.textContent = '已绑定 GitHub：' + (currentUser.github || '已绑定');
+                        ghStatusEl.textContent = '已绑定 GitHub：' + (currentUser.github || '已绑定')
+                            + (currentUser.githubOnly ? '（该账号仅通过 GitHub 登录，不可解绑）' : '');
                         ghBindBtn.style.display = 'none';
-                        ghUnbindBtn.style.display = 'inline-flex';
+                        ghUnbindBtn.style.display = currentUser.githubOnly ? 'none' : 'inline-flex';
                     } else {
                         ghStatusEl.textContent = '未绑定 GitHub';
                         ghBindBtn.style.display = 'inline-flex';

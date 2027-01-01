@@ -550,7 +550,8 @@ app.get('/api/auth/status', async (req, res) => {
                 displayName: user.displayName || user.username,
                 avatar: user.avatar || '',
                 github: user.github || '',
-                githubBound: Boolean(user.githubId)
+                githubBound: Boolean(user.githubId),
+                githubOnly: String(user.password || '').indexOf('!github:') === 0
             }
         });
     } catch (err) {
@@ -682,6 +683,9 @@ app.post('/api/auth/github/unbind', async (req, res) => {
         const usersData = await getUsers();
         const user = usersData.users.find(u => u.username === req.session.username);
         if (!user) return res.status(404).json({ error: '用户不存在' });
+        if (String(user.password || '').indexOf('!github:') === 0) {
+            return res.status(400).json({ error: '该账号仅通过 GitHub 登录，不能解绑' });
+        }
         delete user.githubId;
         delete user.github;
         await saveUsers(usersData);
@@ -750,7 +754,8 @@ app.get('/api/bootstrap', async (req, res) => {
                         displayName: user.displayName || user.username,
                         avatar: user.avatar || '',
                         github: user.github || '',
-                        githubBound: Boolean(user.githubId)
+                        githubBound: Boolean(user.githubId),
+                        githubOnly: String(user.password || '').indexOf('!github:') === 0
                     }
                 };
             }
