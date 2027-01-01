@@ -74,9 +74,11 @@ npm start                  # http://localhost:3000
 
 文章删除管理页是顶级页面，直接访问 `/delete`（或点顶部导航「删除文章」、管理后台「我的文章」下方入口）：独立页面列出全部文章，支持单篇勾选、全选 / 取消全选，点「删除所选」批量调用 `POST /api/posts/batch-delete`（超级管理员可删全部，普通管理员仅能删自己的文章，无权限的条目会置灰）。
 
-## 用户注册
+## 用户注册 / 管理员邀请码
 
-登录页提供「注册一个」入口：`POST /api/auth/register`（`username` 3-20 位字母数字下划线、`password` 6-64 位、可选 `displayName`），注册后自动登录，角色为普通 `user`（可评论，不能发文）；用户名不区分大小写唯一。
+登录页提供「注册一个」入口：`POST /api/auth/register`（`username` 3-20 位字母数字下划线、`password` 6-64 位、可选 `displayName`、可选 `invite`），注册后自动登录。不填邀请码为普通 `user`（可评论）；填写管理员邀请码则为 `admin`（可发布文章）。
+
+管理员邀请码由超级管理员在后台「管理员邀请码」生成：5×5 共 25 位（每 5 位一组），字符集剔除 `A` `D` `F` `0` `1`，一次性使用、用完失效，未使用的可撤销；接口为 `GET/POST /api/admin/invites` 与 `DELETE /api/admin/invites/:code`。
 
 ## 默认管理员
 

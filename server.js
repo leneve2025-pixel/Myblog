@@ -553,15 +553,29 @@ app.post('/api/auth/register', async (req, res) => {
         if (usersData.users.some(u => String(u.username).toLowerCase() === username.toLowerCase())) {
             return res.status(400).json({ error: '用户名已被占用' });
         }
+        let role = 'user';
+        let inviteRec = null;
+        const inviteRaw = normalizeInvite(body.invite);
+        if (inviteRaw) {
+            if (!Array.isArray(usersData.invites)) usersData.invites = [];
+            inviteRec = usersData.invites.find(i => normalizeInvite(i.code) === inviteRaw);
+            if (!inviteRec || inviteRec.revoked) return res.status(400).json({ error: '邀请码无效或已失效' });
+            if (inviteRec.usedAt) return res.status(400).json({ error: '邀请码已被使用' });
+            role = 'admin';
+        }
         const user = {
             username: username,
             password: password,
-            role: 'user',
+            role: role,
             displayName: displayName || username,
             avatar: '',
             createdAt: Date.now()
         };
         usersData.users.push(user);
+        if (inviteRec) {
+            inviteRec.usedAt = new Date().toISOString();
+            inviteRec.usedBy = username;
+        }
         await saveUsers(usersData);
         req.session.username = username;
         await new Promise((resolve) => req.session.save(() => resolve()));
@@ -804,6 +818,73 @@ app.get('/api/bootstrap', async (req, res) => {
     } catch (err) {
         console.error('bootstrap 错误:', err.message);
         res.status(500).json({ error: '初始化失败: ' + err.message });
+    }
+});
+
+// ---------- 管理员邀请码（5×5 共 25 位，字符集剔除 A / D / F / 0 / 1，一次性使用） ----------
+const INVITE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('').filter(c => 'ADF01'.indexOf(c) === -1).join('');
+function generateInviteCode() {
+    const bytes = crypto.randomBytes(25);
+    let out = '';
+    for (let i = 0; i < 25; i++) out += INVITE_CHARS[bytes[i] % INVITE_CHARS.length];
+    return out.match(/.{5}/g).join('-');
+}
+function normalizeInvite(input) {
+    return String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+app.get('/api/admin/invites', isSuperAdmin, async (req, res) => {
+    try {
+        const usersData = await getUsers();
+        const invites = (usersData.invites || []).slice()
+            .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+            .map(i => ({
+                code: i.code,
+                status: i.revoked ? 'revoked' : (i.usedAt ? 'used' : 'unused'),
+                createdAt: i.createdAt || '',
+                usedAt: i.usedAt || null,
+                usedBy: i.usedBy || '',
+                createdBy: i.createdBy || ''
+            }));
+        res.json({ invites });
+    } catch (err) {
+        res.status(500).json({ error: '加载邀请码失败' });
+    }
+});
+
+app.post('/api/admin/invites', isSuperAdmin, async (req, res) => {
+    try {
+        const count = Math.min(5, Math.max(1, Number(req.body && req.body.count) || 1));
+        const usersData = await getUsers();
+        if (!Array.isArray(usersData.invites)) usersData.invites = [];
+        const made = [];
+        for (let i = 0; i < count; i++) {
+            let code;
+            do { code = generateInviteCode(); } while (usersData.invites.some(x => normalizeInvite(x.code) === normalizeInvite(code)));
+            const inv = { code, createdBy: req.user.username, createdAt: new Date().toISOString(), usedAt: null, usedBy: null, revoked: false };
+            usersData.invites.push(inv);
+            made.push({ code: inv.code, status: 'unused', createdAt: inv.createdAt });
+        }
+        await saveUsers(usersData);
+        res.json({ success: true, invites: made });
+    } catch (err) {
+        console.error('生成邀请码失败:', err.message);
+        res.status(500).json({ error: '生成邀请码失败' });
+    }
+});
+
+app.delete('/api/admin/invites/:code', isSuperAdmin, async (req, res) => {
+    try {
+        const flat = normalizeInvite(req.params.code);
+        const usersData = await getUsers();
+        const inv = (usersData.invites || []).find(i => normalizeInvite(i.code) === flat);
+        if (!inv) return res.status(404).json({ error: '邀请码不存在' });
+        if (inv.usedAt) return res.status(400).json({ error: '已使用的邀请码不能撤销' });
+        inv.revoked = true;
+        await saveUsers(usersData);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: '撤销失败' });
     }
 });
 
