@@ -60,7 +60,7 @@ npm start                  # http://localhost:3000
 - 首次 GitHub 登录会自动在 `users.json` 创建普通用户（`role: user`，用户名取 GitHub login，显示名取 GitHub 名称，头像取 GitHub 头像）
 - 若 GitHub login 与已有用户名一致，会自动绑定该账号并登录
 - 环境变量：`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`（对应 GitHub OAuth App），可选 `GITHUB_OAUTH_REDIRECT_URI`（默认 `<站点地址>/api/auth/github/callback`）
-- GitHub OAuth App 的 Redirect URI 需包含 `https://myblog-vbpo.onrender.com/api/auth/github/callback`
+- GitHub OAuth App 的 Redirect URI 需包含 `https://xiaohaiblog.dpdns.org/api/auth/github/callback`（自定义域名）；`GITHUB_OAUTH_REDIRECT_URI` 默认指向该回调
 
 ## 默认管理员
 
