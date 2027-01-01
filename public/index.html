@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="msvalidate.01" content="A8EDDB91C2BAB2822EC4B0137A808595">
-    <title id="page-title">Myblog · 小海的博客</title>
-    <meta name="description" content="Myblog · 小海的个人博客，分享文章、想法与项目；配套 XPAX 反馈站。">
+    <title id="page-title">xiaohaiblog.dpdns.org · 小海的博客</title>
+    <meta name="description" content="xiaohaiblog.dpdns.org · 小海的个人博客，分享文章、想法与项目；配套 XPAX 反馈站。">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Myblog">
-    <meta property="og:title" content="Myblog · 小海的博客">
-    <meta property="og:description" content="Myblog · 小海的个人博客，分享文章、想法与项目；配套 XPAX 反馈站。">
+    <meta property="og:site_name" content="xiaohaiblog.dpdns.org">
+    <meta property="og:title" content="xiaohaiblog.dpdns.org · 小海的博客">
+    <meta property="og:description" content="xiaohaiblog.dpdns.org · 小海的个人博客，分享文章、想法与项目；配套 XPAX 反馈站。">
     <style>
         /* ============================================================
            MD3 深色主题设计系统（Material Design 3 + 毛玻璃）
@@ -647,7 +647,7 @@
                 <rect x="2" y="2" width="36" height="36" rx="12" fill="url(#logo-grad)"/>
                 <path d="M11 14 L11 27 L20 18 L29 27 L29 14" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span id="site-title">MyBlog</span>
+            <span id="site-title">xiaohaiblog.dpdns.org</span>
         </div>
         <nav class="nav-links">
             <a data-view="home" class="active" id="nav-home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg> 首页</a>
@@ -723,6 +723,22 @@
                     <div class="login-error" id="login-error">用户名或密码错误</div>
                     <div class="github-login-divider"><span>或</span></div>
                     <a class="btn github-login-btn" id="github-login-btn" href="/api/auth/github/start">使用 GitHub 登录</a>
+                    <p class="sub" style="margin:16px 0 0; text-align:center;">还没有账号？<a href="#" onclick="showRegisterForm();return false;" style="color:var(--primary);font-weight:600;">注册一个</a></p>
+                </div>
+                <div class="login-card" id="register-card" style="display:none;">
+                    <h4><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>注册账号</h4>
+                    <p class="sub">注册后可以获得自己的昵称与头像（评论等），发布文章需要管理员权限</p>
+                    <label class="field-label">用户名（3-20 位字母 / 数字 / 下划线）</label>
+                    <input class="field" type="text" id="reg-username" placeholder="用户名" autocomplete="username" maxlength="20" />
+                    <label class="field-label">显示名（可选）</label>
+                    <input class="field" type="text" id="reg-displayname" placeholder="显示名" maxlength="20" />
+                    <label class="field-label">密码（6-64 位）</label>
+                    <input class="field" type="password" id="reg-password" placeholder="密码" autocomplete="new-password" maxlength="64" />
+                    <label class="field-label">确认密码</label>
+                    <input class="field" type="password" id="reg-password2" placeholder="再次输入密码" autocomplete="new-password" maxlength="64" />
+                    <button class="btn login-btn" onclick="handleRegister()">注册并登录</button>
+                    <div class="login-error" id="register-error"></div>
+                    <p class="sub" style="margin:16px 0 0; text-align:center;">已有账号？<a href="#" onclick="showLoginForm();return false;" style="color:var(--primary);font-weight:600;">返回登录</a></p>
                 </div>
             </div>
             <div id="admin-panel" style="display:none;">
@@ -842,7 +858,7 @@
 </div>
 
 <footer class="site-footer">
-    <span>© 2027 MyBlog · 小海的博客</span>
+    <span>© 2027 xiaohaiblog.dpdns.org · 小海的博客</span>
     <a href="https://xpax.onrender.com" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> XPAX 反馈站 · 问题与建议</a>
 </footer>
 
@@ -1596,6 +1612,7 @@
                 currentUser = null;
                 updateNavForUser();
                 document.getElementById('admin-login-box').style.display = 'block';
+                showLoginForm();
                 document.getElementById('admin-panel').style.display = 'none';
                 document.getElementById('admin-status').innerHTML = `${ic('key', 13)} 请登录`;
                 document.getElementById('login-error').classList.remove('show');
@@ -1923,6 +1940,53 @@
         }
     }
 
+    function showRegisterForm() {
+        const card = document.getElementById('register-card');
+        if (!card) return;
+        card.style.display = 'block';
+        document.querySelector('#admin-login-box .login-card').style.display = 'none';
+        document.getElementById('register-error').classList.remove('show');
+    }
+
+    function showLoginForm() {
+        const card = document.getElementById('register-card');
+        if (card) card.style.display = 'none';
+        document.querySelector('#admin-login-box .login-card').style.display = 'block';
+    }
+
+    async function handleRegister() {
+        const username = document.getElementById('reg-username').value.trim();
+        const displayName = document.getElementById('reg-displayname').value.trim();
+        const password = document.getElementById('reg-password').value;
+        const password2 = document.getElementById('reg-password2').value;
+        const errEl = document.getElementById('register-error');
+        const showErr = (msg) => { errEl.textContent = msg; errEl.classList.add('show'); };
+        if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) { showErr('用户名需为 3-20 位字母、数字或下划线'); return; }
+        if (password.length < 6) { showErr('密码至少 6 位'); return; }
+        if (password !== password2) { showErr('两次输入的密码不一致'); return; }
+        try {
+            const data = await apiFetch('/auth/register', {
+                method: 'POST',
+                body: JSON.stringify({ username, password, displayName })
+            });
+            if (data.success && data.user) {
+                currentUser = data.user;
+                showToast('注册成功，已自动登录', 'success');
+                errEl.classList.remove('show');
+                ['reg-username', 'reg-displayname', 'reg-password', 'reg-password2'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = '';
+                });
+                showLoginForm();
+                await loadAdminPanel();
+                await loadConfig();
+                if (currentView === 'detail' && window._currentPostId) viewPost(window._currentPostId);
+            }
+        } catch (err) {
+            showErr(err.message || '注册失败');
+        }
+    }
+
     async function handleUnbindGithub() {
         if (!confirm('确认解绑当前账号绑定的 GitHub？解绑后该 GitHub 将不能直接登录这个账号。')) return;
         try {
@@ -2031,7 +2095,7 @@
             const gh = params.get('github');
             const err = params.get('oauth_error');
             const msgs = {
-                not_configured: 'Myblog 尚未配置 GitHub 登录（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET）',
+                not_configured: 'xiaohaiblog.dpdns.org 尚未配置 GitHub 登录（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET）',
                 state: 'GitHub 授权状态失效，请重试',
                 nocode: 'GitHub 授权已取消',
                 exchange: 'GitHub 授权失败，请重试',
@@ -2130,6 +2194,9 @@
     window.openPostByLadder = openPostByLadder;
     window.goHome = goHome;
     window.handleLogin = handleLogin;
+    window.handleRegister = handleRegister;
+    window.showRegisterForm = showRegisterForm;
+    window.showLoginForm = showLoginForm;
     window.handleLogout = handleLogout;
     window.handleUnbindGithub = handleUnbindGithub;
     window.handleAddPost = handleAddPost;

@@ -532,6 +532,46 @@ app.post('/api/auth/login', async (req, res) => {
     }
 });
 
+// ---------- 用户注册（普通用户，role=user） ----------
+app.post('/api/auth/register', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const username = String(body.username || '').trim();
+        const password = String(body.password || '');
+        const displayName = String(body.displayName || '').trim();
+        if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+            return res.status(400).json({ error: '用户名需为 3-20 位字母、数字或下划线' });
+        }
+        if (password.length < 6 || password.length > 64) {
+            return res.status(400).json({ error: '密码长度需为 6-64 位' });
+        }
+        if (displayName && displayName.length > 20) {
+            return res.status(400).json({ error: '显示名不能超过 20 个字符' });
+        }
+        const usersData = await getUsers();
+        if (!usersData.users) usersData.users = [];
+        if (usersData.users.some(u => String(u.username).toLowerCase() === username.toLowerCase())) {
+            return res.status(400).json({ error: '用户名已被占用' });
+        }
+        const user = {
+            username: username,
+            password: password,
+            role: 'user',
+            displayName: displayName || username,
+            avatar: '',
+            createdAt: Date.now()
+        };
+        usersData.users.push(user);
+        await saveUsers(usersData);
+        req.session.username = username;
+        await new Promise((resolve) => req.session.save(() => resolve()));
+        res.json({ success: true, user: { username: user.username, role: user.role, displayName: user.displayName } });
+    } catch (err) {
+        console.error('注册错误:', err.message);
+        res.status(500).json({ error: '注册失败，请稍后重试' });
+    }
+});
+
 app.post('/api/auth/logout', (req, res) => {
     req.session.destroy();
     res.json({ success: true });

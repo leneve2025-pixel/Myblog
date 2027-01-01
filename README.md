@@ -1,4 +1,4 @@
-# MyBlog — GitHub 存储版
+# xiaohaiblog.dpdns.org — GitHub 存储版
 
 个人博客，Express + GitHub 仓库存储，可直接部署到 Render。反馈平台已迁移至独立的 [XPAX 反馈站](https://xpax.onrender.com)，旧入口 `/feedback` 会 302 跳转过去。
 
@@ -73,6 +73,10 @@ npm start                  # http://localhost:3000
 ## 文章删除管理页（多选）
 
 文章删除管理页是顶级页面，直接访问 `/delete`（或点顶部导航「删除文章」、管理后台「我的文章」下方入口）：独立页面列出全部文章，支持单篇勾选、全选 / 取消全选，点「删除所选」批量调用 `POST /api/posts/batch-delete`（超级管理员可删全部，普通管理员仅能删自己的文章，无权限的条目会置灰）。
+
+## 用户注册
+
+登录页提供「注册一个」入口：`POST /api/auth/register`（`username` 3-20 位字母数字下划线、`password` 6-64 位、可选 `displayName`），注册后自动登录，角色为普通 `user`（可评论，不能发文）；用户名不区分大小写唯一。
 
 ## 默认管理员
 
