@@ -930,6 +930,22 @@ app.get('/p/:id', (req, res) => {
 });
 
 
+// ---------- SEO：robots.txt / sitemap.xml / IndexNow 校验文件 ----------
+const INDEXNOW_KEY = process.env.INDEXNOW_KEY || '8f3c2a6e9b1d4f70a5c8e2d6b9f1a3c7';
+function siteOrigin(req) {
+    const h = String(req.headers['x-forwarded-host'] || req.headers.host || 'myblog-vbpo.onrender.com').split(',')[0].trim();
+    return 'https://' + h;
+}
+app.get('/robots.txt', (req, res) => {
+    res.type('text/plain').send('User-agent: *\nAllow: /\n\nSitemap: ' + siteOrigin(req) + '/sitemap.xml\n');
+});
+app.get('/sitemap.xml', (req, res) => {
+    res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>' + siteOrigin(req) + '/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n</urlset>\n');
+});
+app.get('/' + INDEXNOW_KEY + '.txt', (req, res) => {
+    res.type('text/plain').send(INDEXNOW_KEY);
+});
+
 // ---------- 启动 ----------
 app.listen(PORT, () => {
     console.log(`博客服务已启动: http://localhost:${PORT}`);
