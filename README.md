@@ -53,6 +53,15 @@ npm start                  # http://localhost:3000
 - 首页「反馈」导航与页脚「反馈平台」入口均指向 XPAX 反馈站
 - 旧路径 `/feedback` 302 跳转到 XPAX 反馈站
 
+## GitHub 登录
+
+登录区支持「使用 GitHub 登录」（与 XPAX 反馈站共用同一个 GitHub OAuth App）：
+
+- 首次 GitHub 登录会自动在 `users.json` 创建普通用户（`role: user`，用户名取 GitHub login，显示名取 GitHub 名称，头像取 GitHub 头像）
+- 若 GitHub login 与已有用户名一致，会自动绑定该账号并登录
+- 环境变量：`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`（对应 GitHub OAuth App），可选 `GITHUB_OAUTH_REDIRECT_URI`（默认 `<站点地址>/api/auth/github/callback`）
+- GitHub OAuth App 的 Redirect URI 需包含 `https://myblog-vbpo.onrender.com/api/auth/github/callback`
+
 ## 默认管理员
 
 - 用户名：`xiaohai`，密码：`114514`（登录后请在后台修改）

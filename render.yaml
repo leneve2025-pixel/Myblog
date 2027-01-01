@@ -15,3 +15,7 @@ services:
         value: leneve2025-pixel/Myblogdata
       - key: GITHUB_BRANCH
         value: main
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false

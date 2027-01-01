@@ -29,6 +29,9 @@ const CONFIG = {
         password: process.env.SUPER_ADMIN_PASS || '114514'
     },
     SESSION_SECRET: process.env.SESSION_SECRET || 'myblog-github-secret-key',
+    GITHUB_OAUTH_CLIENT_ID: process.env.GITHUB_CLIENT_ID || '',
+    GITHUB_OAUTH_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET || '',
+    GITHUB_OAUTH_REDIRECT_URI: process.env.GITHUB_OAUTH_REDIRECT_URI || '',
     CACHE_TTL: 300
 };
 
@@ -44,6 +47,11 @@ if (!GH_OWNER || !GH_REPO) {
 }
 const GH_BRANCH = CONFIG.GITHUB_BRANCH;
 const GH_PREFIX = CONFIG.GITHUB_DATA_PREFIX ? CONFIG.GITHUB_DATA_PREFIX.replace(/^\/+|\/+$/g, '') + '/' : '';
+
+// GitHub 登录（OAuth）配置
+const GH_OAUTH_REDIRECT = CONFIG.GITHUB_OAUTH_REDIRECT_URI ||
+    ((process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + PORT)).replace(/\/$/, '') + '/api/auth/github/callback');
+const GITHUB_OAUTH_ENABLED = Boolean(CONFIG.GITHUB_OAUTH_CLIENT_ID && CONFIG.GITHUB_OAUTH_CLIENT_SECRET);
 
 // ============================================================
 //  GitHub 存储层（不依赖 octokit，Node 18+ 内置 fetch）
@@ -547,6 +555,106 @@ app.get('/api/auth/status', async (req, res) => {
     }
 });
 
+// ---------- GitHub 登录（OAuth，与 XPAX 反馈站共用同一个 GitHub OAuth App） ----------
+function ghOauthSign(obj) {
+    const data = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', CONFIG.SESSION_SECRET).update('oauth:' + data).digest('base64url');
+    return data + '.' + sig;
+}
+
+function ghOauthVerify(token) {
+    if (!token || typeof token !== 'string') return null;
+    const i = token.lastIndexOf('.');
+    if (i <= 0) return null;
+    const data = token.slice(0, i), sig = token.slice(i + 1);
+    const want = crypto.createHmac('sha256', CONFIG.SESSION_SECRET).update('oauth:' + data).digest('base64url');
+    const a = Buffer.from(sig), b = Buffer.from(want);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+        const o = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+        if (o && o.exp && Date.now() > o.exp) return null;
+        return o;
+    } catch (e) { return null; }
+}
+
+app.get('/api/auth/github/start', (req, res) => {
+    if (!GITHUB_OAUTH_ENABLED) return res.redirect('/?oauth_error=not_configured');
+    const state = ghOauthSign({ n: crypto.randomBytes(8).toString('hex'), exp: Date.now() + 10 * 60 * 1000 });
+    const params = new URLSearchParams({
+        client_id: CONFIG.GITHUB_OAUTH_CLIENT_ID,
+        redirect_uri: GH_OAUTH_REDIRECT,
+        scope: 'read:user',
+        state,
+        allow_signup: 'true'
+    });
+    res.redirect('https://github.com/login/oauth/authorize?' + params.toString());
+});
+
+app.get('/api/auth/github/callback', async (req, res) => {
+    const back = '/?oauth_error=';
+    try {
+        if (!GITHUB_OAUTH_ENABLED) return res.redirect(back + 'not_configured');
+        if (req.query.error) return res.redirect(back + String(req.query.error));
+        const st = ghOauthVerify(req.query.state);
+        if (!st) return res.redirect(back + 'state');
+        const code = String(req.query.code || '');
+        if (!code) return res.redirect(back + 'nocode');
+        const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'myblog-github-oauth' },
+            body: JSON.stringify({
+                client_id: CONFIG.GITHUB_OAUTH_CLIENT_ID,
+                client_secret: CONFIG.GITHUB_OAUTH_CLIENT_SECRET,
+                code,
+                redirect_uri: GH_OAUTH_REDIRECT
+            })
+        });
+        const tokenData = await tokenRes.json().catch(() => null);
+        if (!tokenData || !tokenData.access_token) return res.redirect(back + 'exchange');
+        const ghRes = await fetch('https://api.github.com/user', {
+            headers: { 'Authorization': 'Bearer ' + tokenData.access_token, 'Accept': 'application/vnd.github+json', 'User-Agent': 'myblog-github-oauth' }
+        });
+        const gh = await ghRes.json().catch(() => null);
+        if (!ghRes.ok || !gh || !gh.id) return res.redirect(back + 'profile');
+        const gid = 'gh:' + gh.id;
+        const login = String(gh.login || ('github' + gh.id)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 39) || ('github' + gh.id);
+        const displayName = String(gh.name || gh.login || login).slice(0, 40);
+        const avatar = String(gh.avatar_url || '');
+        const usersData = await getUsers();
+        if (!usersData.users) usersData.users = [];
+        let user = usersData.users.find(u => u.githubId === gid) ||
+                   usersData.users.find(u => String(u.username).toLowerCase() === login.toLowerCase());
+        if (user) {
+            user.githubId = gid;
+            if (!user.github) user.github = gh.login || login;
+            if (!user.displayName) user.displayName = displayName;
+            if (avatar && !user.avatar) user.avatar = avatar;
+        } else {
+            let uname = login;
+            let n = 1;
+            while (usersData.users.some(u => String(u.username).toLowerCase() === uname.toLowerCase())) uname = login + '-' + (++n);
+            user = {
+                username: uname,
+                password: '!github:' + crypto.randomBytes(16).toString('hex'),
+                role: 'user',
+                displayName,
+                avatar,
+                githubId: gid,
+                github: gh.login || login,
+                createdAt: Date.now()
+            };
+            usersData.users.push(user);
+        }
+        await saveUsers(usersData);
+        req.session.username = user.username;
+        await new Promise((resolve) => req.session.save(() => resolve()));
+        res.redirect('/?github=ok');
+    } catch (err) {
+        console.error('GitHub 登录回调错误:', err.message);
+        res.redirect(back + 'exchange');
+    }
+});
+
 // ---------- 配置 ----------
 app.get('/api/config', async (req, res) => {
     try {
@@ -608,7 +716,7 @@ app.get('/api/bootstrap', async (req, res) => {
                 };
             }
         }
-        res.json({ config, posts, auth });
+        res.json({ config, posts, auth, githubAuth: { enabled: GITHUB_OAUTH_ENABLED } });
     } catch (err) {
         console.error('bootstrap 错误:', err.message);
         res.status(500).json({ error: '初始化失败: ' + err.message });

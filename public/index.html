@@ -461,6 +461,9 @@
         .login-card .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 20px; }
         .login-card .field { margin-bottom: 14px; }
         .login-btn { width: 100%; }
+        .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
+        .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
+        .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
         .login-error {
             color: var(--error);
             text-align: center;
@@ -709,6 +712,8 @@
                     <input class="field" type="password" id="login-password" placeholder="密码" autocomplete="new-password" />
                     <button class="btn login-btn" onclick="handleLogin()">登录</button>
                     <div class="login-error" id="login-error">用户名或密码错误</div>
+                    <div class="github-login-divider"><span>或</span></div>
+                    <a class="btn github-login-btn" id="github-login-btn" href="/api/auth/github/start">使用 GitHub 登录</a>
                 </div>
             </div>
             <div id="admin-panel" style="display:none;">
@@ -1717,8 +1722,30 @@
     // ============================================================
     //  初始化
     // ============================================================
+    // GitHub 登录回跳后的提示（/?github=ok 或 /?oauth_error=xxx）
+    function handleOAuthQuery() {
+        try {
+            const params = new URLSearchParams(location.search);
+            const gh = params.get('github');
+            const err = params.get('oauth_error');
+            const msgs = {
+                not_configured: 'Myblog 尚未配置 GitHub 登录（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET）',
+                state: 'GitHub 授权状态失效，请重试',
+                nocode: 'GitHub 授权已取消',
+                exchange: 'GitHub 授权失败，请重试',
+                profile: '无法获取 GitHub 用户信息'
+            };
+            if (gh === 'ok') showToast('GitHub 登录成功', 'success');
+            else if (err) showToast('GitHub 登录失败：' + (msgs[err] || err), 'error');
+            if (gh || err) {
+                try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+            }
+        } catch (e) { /* ignore */ }
+    }
+
     window.onload = async function() {
         showLoading();
+        handleOAuthQuery();
         const slowTimer = setTimeout(() => {
             const p = document.querySelector('#loading-screen p');
             if (p && !appLoaded) p.textContent = '正在连接服务器，若长时间无响应可能是服务正在启动，请稍候或刷新重试…';
@@ -1738,6 +1765,14 @@
                 }
                 if (data.config.wallpaper) {
                     document.body.style.backgroundImage = `url(${resolveAsset(data.config.wallpaper)})`;
+                }
+            }
+
+            if (data.githubAuth) {
+                const gbtn = document.getElementById('github-login-btn');
+                if (gbtn) {
+                    gbtn.style.display = data.githubAuth.enabled ? 'block' : 'none';
+                    gbtn.href = BASE_PATH + '/api/auth/github/start';
                 }
             }
 
