@@ -92,3 +92,14 @@ npm start                  # http://localhost:3000
 ## 本地草稿
 
 「发布」页与管理后台的「快捷发布」表单都支持本地草稿：标题 / 封面 / 正文自动保存到浏览器 `localStorage`（发布页 `blog_draft`、后台快捷发布 `blog_admin_draft`，含保存时间），输入防抖 250ms，并在页面刷新、关闭或切后台（`beforeunload` / `pagehide` / `visibilitychange`）时立即落盘。下次进入对应页面会弹出「发现未发布的草稿（发布页 / 管理后台快捷发布）」，可点「使用草稿」继续编辑、「删除草稿」清空，或「暂不使用」先放着；发布成功后对应草稿自动清除。
+
+## Microsoft 登录
+
+博客支持 GitHub 与 Microsoft 两种第三方登录（登录卡片「使用 Microsoft 登录」），以及用户名密码注册 / 登录。登录后可在管理后台「Microsoft 账号绑定」中把 Microsoft 账号绑定到现有账号。
+
+配置（Render 环境变量）：
+
+- `MICROSOFT_CLIENT_ID`：Azure / Entra 应用注册的「应用程序(客户端) ID」
+- `MICROSOFT_CLIENT_SECRET`：客户端密码「值」
+- `MICROSOFT_TENANT`：默认 `common`（同时支持个人与工作/学校账号）
+- 重定向 URI 填 `https://xiaohaiblog.dpdns.org/api/auth/microsoft/callback`（应用注册 → 身份验证 → 添加 Web 平台 URI）

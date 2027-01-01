@@ -724,6 +724,7 @@
                     <div class="login-error" id="login-error">用户名或密码错误</div>
                     <div class="github-login-divider"><span>或</span></div>
                     <a class="btn github-login-btn" id="github-login-btn" href="/api/auth/github/start">使用 GitHub 登录</a>
+                    <a class="btn github-login-btn" id="microsoft-login-btn" href="/api/auth/microsoft/start" style="margin-top:10px;">使用 Microsoft 登录</a>
                     <p class="sub" style="margin:16px 0 0; text-align:center;">还没有账号？<a href="#" onclick="showRegisterForm();return false;" style="color:var(--primary);font-weight:600;">注册一个</a></p>
                 </div>
                 <div class="login-card" id="register-card" style="display:none;">
@@ -794,6 +795,16 @@
                             <button class="btn btn-danger-ghost" id="github-unbind-btn" onclick="handleUnbindGithub()" style="display:none;">解绑 GitHub</button>
                         </div>
                         <p class="hint-text">绑定后可直接用这个 GitHub 账号登录当前现有账号（用户名 / 密码登录仍然可用）。</p>
+                    </div>
+                    <!-- Microsoft 绑定 -->
+                    <div class="panel">
+                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg>Microsoft 账号绑定</h4>
+                        <p class="hint-text" id="microsoft-bind-status">未绑定 Microsoft</p>
+                        <div class="row">
+                            <a class="btn" id="microsoft-bind-btn" href="/api/auth/microsoft/start?intent=bind" style="text-decoration:none;">绑定 Microsoft</a>
+                            <button class="btn btn-danger-ghost" id="microsoft-unbind-btn" onclick="handleUnbindMicrosoft()" style="display:none;">解绑 Microsoft</button>
+                        </div>
+                        <p class="hint-text">绑定后可直接用这个 Microsoft 账号登录当前现有账号（用户名 / 密码登录仍然可用）。</p>
                     </div>
                     <!-- 快捷发布 -->
                     <div class="panel admin-only">
@@ -941,6 +952,7 @@
     // ============================================================
     let currentUser = null;
     let githubAuthEnabled = false;
+    let microsoftAuthEnabled = false;
     let posts = [];
     let currentView = 'home';
     let blogTitle = '我的博客';
@@ -1618,6 +1630,26 @@
                         ghUnbindBtn.style.display = 'none';
                     }
                 }
+                const msStatusEl = document.getElementById('microsoft-bind-status');
+                const msBindBtn = document.getElementById('microsoft-bind-btn');
+                const msUnbindBtn = document.getElementById('microsoft-unbind-btn');
+                if (msStatusEl && msBindBtn && msUnbindBtn) {
+                    msBindBtn.href = BASE_PATH + '/api/auth/microsoft/start?intent=bind';
+                    if (!microsoftAuthEnabled) {
+                        msStatusEl.textContent = '未启用 Microsoft 登录（缺少 MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET）';
+                        msBindBtn.style.display = 'none';
+                        msUnbindBtn.style.display = 'none';
+                    } else if (currentUser.microsoftBound) {
+                        msStatusEl.textContent = '已绑定 Microsoft：' + (currentUser.microsoft || '已绑定')
+                            + (currentUser.microsoftOnly ? '（该账号仅通过 Microsoft 登录，不可解绑）' : '');
+                        msBindBtn.style.display = 'none';
+                        msUnbindBtn.style.display = currentUser.microsoftOnly ? 'none' : 'inline-flex';
+                    } else {
+                        msStatusEl.textContent = '未绑定 Microsoft';
+                        msBindBtn.style.display = 'inline-flex';
+                        msUnbindBtn.style.display = 'none';
+                    }
+                }
                 if (currentUser.avatar) {
                     document.getElementById('avatar-preview').src = resolveAsset(currentUser.avatar);
                     document.getElementById('avatar-preview').style.display = 'block';
@@ -2084,6 +2116,17 @@
         }
     }
 
+    async function handleUnbindMicrosoft() {
+        if (!confirm('确认解绑当前账号绑定的 Microsoft？解绑后该 Microsoft 将不能直接登录这个账号。')) return;
+        try {
+            await apiFetch('/auth/microsoft/unbind', { method: 'POST' });
+            showToast('已解绑 Microsoft', 'success');
+            await loadAdminPanel();
+        } catch (err) {
+            showToast('解绑失败: ' + err.message, 'error');
+        }
+    }
+
     async function handleLogout() {
         try {
             await apiFetch('/auth/logout', { method: 'POST' });
@@ -2179,21 +2222,24 @@
         try {
             const params = new URLSearchParams(location.search);
             const gh = params.get('github');
+            const ms = params.get('microsoft');
             const err = params.get('oauth_error');
             const msgs = {
-                not_configured: 'xiaohaiblog.dpdns.org 尚未配置 GitHub 登录（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET）',
-                state: 'GitHub 授权状态失效，请重试',
-                nocode: 'GitHub 授权已取消',
-                exchange: 'GitHub 授权失败，请重试',
-                profile: '无法获取 GitHub 用户信息',
-                login_required: '请先登录现有账号后再绑定 GitHub',
-                already_bound: '该 GitHub 账号已绑定到其他账号',
+                not_configured: 'xiaohaiblog.dpdns.org 尚未配置该登录方式（需要对应的 OAuth 环境变量）',
+                state: '授权状态失效，请重试',
+                nocode: '授权已取消',
+                exchange: '授权失败，请重试',
+                profile: '无法获取第三方账号用户信息',
+                login_required: '请先登录现有账号后再绑定',
+                already_bound: '该第三方账号已绑定到其他账号',
                 user: '未找到当前账号'
             };
             if (gh === 'ok') showToast('GitHub 登录成功', 'success');
             else if (gh === 'bind_ok') showToast('GitHub 绑定成功，之后可用 GitHub 登录此账号', 'success');
-            else if (err) showToast('GitHub 登录失败：' + (msgs[err] || err), 'error');
-            if (gh || err) {
+            else if (ms === 'ok') showToast('Microsoft 登录成功', 'success');
+            else if (ms === 'bind_ok') showToast('Microsoft 绑定成功，之后可用 Microsoft 登录此账号', 'success');
+            else if (err) showToast('登录失败：' + (msgs[err] || err), 'error');
+            if (gh || ms || err) {
                 try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
             }
         } catch (e) { /* ignore */ }
@@ -2230,6 +2276,14 @@
                 if (gbtn) {
                     gbtn.style.display = githubAuthEnabled ? 'block' : 'none';
                     gbtn.href = BASE_PATH + '/api/auth/github/start';
+                }
+            }
+            if (data.microsoftAuth) {
+                microsoftAuthEnabled = Boolean(data.microsoftAuth.enabled);
+                const mbtn = document.getElementById('microsoft-login-btn');
+                if (mbtn) {
+                    mbtn.style.display = microsoftAuthEnabled ? 'block' : 'none';
+                    mbtn.href = BASE_PATH + '/api/auth/microsoft/start';
                 }
             }
 
@@ -2285,6 +2339,7 @@
     window.showLoginForm = showLoginForm;
     window.handleLogout = handleLogout;
     window.handleUnbindGithub = handleUnbindGithub;
+    window.handleUnbindMicrosoft = handleUnbindMicrosoft;
     window.handleAddPost = handleAddPost;
     window.handleDelete = handleDelete;
     window.openDeletePostsPage = openDeletePostsPage;

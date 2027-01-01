@@ -32,6 +32,10 @@ const CONFIG = {
     GITHUB_OAUTH_CLIENT_ID: process.env.GITHUB_CLIENT_ID || '',
     GITHUB_OAUTH_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET || '',
     GITHUB_OAUTH_REDIRECT_URI: process.env.GITHUB_OAUTH_REDIRECT_URI || '',
+    MICROSOFT_CLIENT_ID: process.env.MICROSOFT_CLIENT_ID || '',
+    MICROSOFT_CLIENT_SECRET: process.env.MICROSOFT_CLIENT_SECRET || '',
+    MICROSOFT_TENANT: process.env.MICROSOFT_TENANT || 'common',
+    MICROSOFT_OAUTH_REDIRECT_URI: process.env.MICROSOFT_OAUTH_REDIRECT_URI || '',
     CACHE_TTL: 300
 };
 
@@ -52,6 +56,12 @@ const GH_PREFIX = CONFIG.GITHUB_DATA_PREFIX ? CONFIG.GITHUB_DATA_PREFIX.replace(
 const GH_OAUTH_REDIRECT = CONFIG.GITHUB_OAUTH_REDIRECT_URI ||
     ((process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + PORT)).replace(/\/$/, '') + '/api/auth/github/callback');
 const GITHUB_OAUTH_ENABLED = Boolean(CONFIG.GITHUB_OAUTH_CLIENT_ID && CONFIG.GITHUB_OAUTH_CLIENT_SECRET);
+const MS_OAUTH_REDIRECT = CONFIG.MICROSOFT_OAUTH_REDIRECT_URI ||
+    ((process.env.RENDER_EXTERNAL_URL || ('http://localhost:' + PORT)).replace(/\/$/, '') + '/api/auth/microsoft/callback');
+const MICROSOFT_OAUTH_ENABLED = Boolean(CONFIG.MICROSOFT_CLIENT_ID && CONFIG.MICROSOFT_CLIENT_SECRET);
+function isSocialOnly(user) {
+    return String((user && user.password) || '').indexOf('!github:') === 0 || String((user && user.password) || '').indexOf('!microsoft:') === 0;
+}
 
 // ============================================================
 //  GitHub 存储层（不依赖 octokit，Node 18+ 内置 fetch）
@@ -605,7 +615,10 @@ app.get('/api/auth/status', async (req, res) => {
                 avatar: user.avatar || '',
                 github: user.github || '',
                 githubBound: Boolean(user.githubId),
-                githubOnly: String(user.password || '').indexOf('!github:') === 0
+                githubOnly: String(user.password || '').indexOf('!github:') === 0,
+                microsoft: user.microsoft || '',
+                microsoftBound: Boolean(user.microsoftId),
+                microsoftOnly: String(user.password || '').indexOf('!microsoft:') === 0
             }
         });
     } catch (err) {
@@ -749,6 +762,171 @@ app.post('/api/auth/github/unbind', async (req, res) => {
     }
 });
 
+
+// ---------- Microsoft 登录（Microsoft 身份平台 v2.0 + Microsoft Graph） ----------
+function msAuthorizeUrl(state) {
+    const params = new URLSearchParams({
+        client_id: CONFIG.MICROSOFT_CLIENT_ID,
+        response_type: 'code',
+        redirect_uri: MS_OAUTH_REDIRECT,
+        response_mode: 'query',
+        scope: 'openid profile email User.Read',
+        state
+    });
+    return 'https://login.microsoftonline.com/' + encodeURIComponent(CONFIG.MICROSOFT_TENANT || 'common') + '/oauth2/v2.0/authorize?' + params.toString();
+}
+
+app.get('/api/auth/microsoft/start', (req, res) => {
+    if (!MICROSOFT_OAUTH_ENABLED) return res.redirect('/?oauth_error=not_configured');
+    const intent = req.query.intent === 'bind' ? 'bind' : 'login';
+    const payload = { n: crypto.randomBytes(8).toString('hex'), exp: Date.now() + 10 * 60 * 1000, i: intent };
+    if (intent === 'bind') {
+        if (!req.session || !req.session.username) return res.redirect('/?oauth_error=login_required');
+        payload.u = req.session.username;
+    }
+    res.redirect(msAuthorizeUrl(ghOauthSign(payload)));
+});
+
+app.get('/api/auth/microsoft/callback', async (req, res) => {
+    const back = '/?oauth_error=';
+    try {
+        if (!MICROSOFT_OAUTH_ENABLED) return res.redirect(back + 'not_configured');
+        if (req.query.error) return res.redirect(back + String(req.query.error));
+        const st = ghOauthVerify(req.query.state);
+        if (!st) return res.redirect(back + 'state');
+        const code = String(req.query.code || '');
+        if (!code) return res.redirect(back + 'nocode');
+        const tenant = encodeURIComponent(CONFIG.MICROSOFT_TENANT || 'common');
+        const tokenRes = await fetch('https://login.microsoftonline.com/' + tenant + '/oauth2/v2.0/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
+            body: new URLSearchParams({
+                client_id: CONFIG.MICROSOFT_CLIENT_ID,
+                client_secret: CONFIG.MICROSOFT_CLIENT_SECRET,
+                grant_type: 'authorization_code',
+                code,
+                redirect_uri: MS_OAUTH_REDIRECT,
+                scope: 'openid profile email User.Read'
+            }).toString()
+        });
+        const tokenData = await tokenRes.json().catch(() => null);
+        if (!tokenData || !tokenData.access_token) return res.redirect(back + 'exchange');
+        const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName', {
+            headers: { 'Authorization': 'Bearer ' + tokenData.access_token, 'Accept': 'application/json' }
+        });
+        const me = await meRes.json().catch(() => null);
+        if (!meRes.ok || !me || !me.id) return res.redirect(back + 'profile');
+        const msId = 'ms:' + me.id;
+        const email = String(me.mail || me.userPrincipalName || '').slice(0, 120);
+        const displayName = String(me.displayName || (email ? email.split('@')[0] : '') || 'Microsoft 用户').slice(0, 40);
+        let baseLogin = String((email.split('@')[0] || '') || ('microsoft' + String(me.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 6))).replace(/[^A-Za-z0-9_-]/g, '');
+        if (!baseLogin) baseLogin = 'microsoft';
+        baseLogin = baseLogin.slice(0, 30);
+        // 头像：Graph /me/photo（失败忽略）
+        let photo = '';
+        try {
+            const pr = await fetch('https://graph.microsoft.com/v1.0/me/photo/$value', {
+                headers: { 'Authorization': 'Bearer ' + tokenData.access_token }
+            });
+            if (pr.ok) {
+                const type = String(pr.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+                const buf = Buffer.from(await pr.arrayBuffer());
+                if (/^image\//.test(type) && buf.length && buf.length < 200 * 1024) {
+                    photo = 'data:' + type + ';base64,' + buf.toString('base64');
+                }
+            }
+        } catch (e) { /* ignore photo errors */ }
+
+        const usersData = await getUsers();
+        if (!usersData.users) usersData.users = [];
+        const stateMode = (st && st.i) || 'login';
+        if (stateMode === 'bind') {
+            const boundUser = usersData.users.find(u => u.username === st.u);
+            if (!boundUser) return res.redirect(back + 'user');
+            const other = usersData.users.find(u => u.microsoftId === msId && u.username !== boundUser.username);
+            if (other) return res.redirect(back + 'already_bound');
+            boundUser.microsoftId = msId;
+            boundUser.microsoft = email || displayName;
+            if (photo) {
+                boundUser.microsoftPhoto = photo;
+                if (!boundUser.avatar) boundUser.avatar = '/api/avatars/' + encodeURIComponent(boundUser.username);
+            }
+            if (!boundUser.displayName) boundUser.displayName = displayName;
+            await saveUsers(usersData);
+            return res.redirect('/?microsoft=bind_ok');
+        }
+        let user = usersData.users.find(u => u.microsoftId === msId);
+        if (user) {
+            user.microsoft = email || displayName;
+            if (!user.displayName) user.displayName = displayName;
+            if (photo) {
+                user.microsoftPhoto = photo;
+                if (!user.avatar || String(user.avatar).indexOf('/api/avatars/') === 0) {
+                    user.avatar = '/api/avatars/' + encodeURIComponent(user.username);
+                }
+            }
+        } else {
+            let uname = baseLogin;
+            let n = 1;
+            while (usersData.users.some(u => String(u.username).toLowerCase() === uname.toLowerCase())) uname = baseLogin + '-' + (++n);
+            user = {
+                username: uname,
+                password: '!microsoft:' + crypto.randomBytes(16).toString('hex'),
+                role: 'user',
+                displayName,
+                avatar: photo ? ('/api/avatars/' + encodeURIComponent(uname)) : '',
+                microsoftId: msId,
+                microsoft: email || displayName,
+                microsoftPhoto: photo || '',
+                createdAt: Date.now()
+            };
+            usersData.users.push(user);
+        }
+        await saveUsers(usersData);
+        req.session.username = user.username;
+        await new Promise((resolve) => req.session.save(() => resolve()));
+        res.redirect('/?microsoft=ok');
+    } catch (err) {
+        console.error('Microsoft 登录回调错误:', err.message);
+        res.redirect(back + 'exchange');
+    }
+});
+
+app.post('/api/auth/microsoft/unbind', async (req, res) => {
+    try {
+        if (!req.session || !req.session.username) return res.status(401).json({ error: '未登录' });
+        const usersData = await getUsers();
+        const user = usersData.users.find(u => u.username === req.session.username);
+        if (!user) return res.status(404).json({ error: '用户不存在' });
+        if (String(user.password || '').indexOf('!microsoft:') === 0) {
+            return res.status(400).json({ error: '该账号仅通过 Microsoft 登录，不能解绑' });
+        }
+        delete user.microsoftId;
+        delete user.microsoft;
+        await saveUsers(usersData);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: '解绑失败' });
+    }
+});
+
+// Microsoft Graph 头像（以 data URL 存于用户记录，这里转成二进制输出）
+app.get('/api/avatars/:username', async (req, res) => {
+    try {
+        const usersData = await getUsers();
+        const user = (usersData.users || []).find(u => u.username === req.params.username);
+        const raw = user && typeof user.microsoftPhoto === 'string' ? user.microsoftPhoto : '';
+        const m = /^data:([^;]+);base64,(.+)$/.exec(raw);
+        if (!m) return res.status(404).json({ error: '头像不存在' });
+        const buf = Buffer.from(m[2], 'base64');
+        res.setHeader('Content-Type', m[1]);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.end(buf);
+    } catch (err) {
+        res.status(500).json({ error: '读取头像失败' });
+    }
+});
+
 // ---------- 配置 ----------
 app.get('/api/config', async (req, res) => {
     try {
@@ -809,12 +987,15 @@ app.get('/api/bootstrap', async (req, res) => {
                         avatar: user.avatar || '',
                         github: user.github || '',
                         githubBound: Boolean(user.githubId),
-                        githubOnly: String(user.password || '').indexOf('!github:') === 0
+                        githubOnly: String(user.password || '').indexOf('!github:') === 0,
+                        microsoft: user.microsoft || '',
+                        microsoftBound: Boolean(user.microsoftId),
+                        microsoftOnly: String(user.password || '').indexOf('!microsoft:') === 0
                     }
                 };
             }
         }
-        res.json({ config, posts, auth, githubAuth: { enabled: GITHUB_OAUTH_ENABLED } });
+        res.json({ config, posts, auth, githubAuth: { enabled: GITHUB_OAUTH_ENABLED }, microsoftAuth: { enabled: MICROSOFT_OAUTH_ENABLED } });
     } catch (err) {
         console.error('bootstrap 错误:', err.message);
         res.status(500).json({ error: '初始化失败: ' + err.message });
