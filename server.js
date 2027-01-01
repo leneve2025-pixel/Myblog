@@ -1019,6 +1019,38 @@ app.post('/api/posts', isAdmin, async (req, res) => {
     }
 });
 
+// 批量删除文章（文章删除管理页，支持多选）
+app.post('/api/posts/batch-delete', isAdmin, async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.filter(x => typeof x === 'string' && x) : [];
+        if (!ids.length) return res.status(400).json({ error: '请先勾选要删除的文章' });
+        const index = await getIndex();
+        const deleted = [];
+        const skipped = [];
+        for (const id of ids) {
+            const idx = index.posts.findIndex(p => p.id === id);
+            if (idx === -1) { skipped.push({ id, reason: '文章不存在' }); continue; }
+            const meta = index.posts[idx];
+            if (req.user.role !== 'super_admin' && meta.author !== req.user.username) {
+                skipped.push({ id, title: meta.title, reason: '只能删除自己的文章' });
+                continue;
+            }
+            index.posts.splice(idx, 1);
+            deleted.push(id);
+        }
+        if (deleted.length) {
+            await saveIndex(index);
+            for (const id of deleted) {
+                try { await deletePostFile(id); } catch (e) { console.error('删除文章文件失败:', id, e.message); }
+            }
+        }
+        res.json({ success: true, deleted: deleted.length, deletedIds: deleted, skipped });
+    } catch (err) {
+        console.error('批量删除文章错误:', err.message);
+        res.status(500).json({ error: '批量删除失败: ' + err.message });
+    }
+});
+
 app.delete('/api/posts/:id', isAdmin, async (req, res) => {
     try {
         const index = await getIndex();

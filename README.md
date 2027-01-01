@@ -70,6 +70,10 @@ npm start                  # http://localhost:3000
 - 环境变量：`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`（对应 GitHub OAuth App），可选 `GITHUB_OAUTH_REDIRECT_URI`（默认 `<站点地址>/api/auth/github/callback`）
 - GitHub OAuth App 的 Redirect URI 需包含 `https://xiaohaiblog.dpdns.org/api/auth/github/callback`（自定义域名）；`GITHUB_OAUTH_REDIRECT_URI` 默认指向该回调
 
+## 文章删除管理页（多选）
+
+管理后台「我的文章」下方有「文章删除管理页（多选）」入口：独立页面列出全部文章，支持单篇勾选、全选 / 取消全选，点「删除所选」批量调用 `POST /api/posts/batch-delete`（超级管理员可删全部，普通管理员仅能删自己的文章，无权限的条目会置灰）。
+
 ## 默认管理员
 
 - 用户名：`xiaohai`，密码：`114514`（登录后请在后台修改）

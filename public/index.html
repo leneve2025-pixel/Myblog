@@ -462,6 +462,7 @@
         .login-card .field { margin-bottom: 14px; }
         .login-btn { width: 100%; }
         .detail-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+        .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
         .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
@@ -782,6 +783,9 @@
                     <div class="panel admin-only">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>我的文章</h4>
                         <div id="admin-post-list"></div>
+                        <div class="row" style="margin-top:12px;">
+                            <button class="btn btn-danger-ghost" onclick="openDeletePostsPage()">文章删除管理页（多选）</button>
+                        </div>
                     </div>
                     <!-- 危险操作 -->
                     <div class="panel super-only">
@@ -804,6 +808,27 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
                     退出登录
                 </button>
+            </div>
+        </div>
+
+        <!-- 文章删除管理页（多选） -->
+        <div id="view-post-delete" class="view">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
+                <h1 class="page-heading" style="margin-bottom:4px;"><span class="dot"></span>文章删除</h1>
+                <button class="btn" onclick="switchView('admin')">← 返回管理后台</button>
+            </div>
+            <p class="meta-hint" id="delete-page-hint">勾选要删除的文章后点击「删除所选」。</p>
+            <div class="panel">
+                <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;">
+                        <input type="checkbox" id="delete-select-all" onchange="toggleSelectAllPosts(this.checked)" /> 全选 / 取消全选
+                    </label>
+                    <div class="row" style="gap:10px;align-items:center;">
+                        <span class="hint-text" id="delete-selected-count">已选 0 篇</span>
+                        <button class="btn btn-danger" id="delete-selected-btn" onclick="handleDeleteSelected()" disabled>删除所选</button>
+                    </div>
+                </div>
+                <div id="delete-post-list" style="margin-top:10px;"></div>
             </div>
         </div>
     </main>
@@ -1208,6 +1233,14 @@
         } else if (view === 'admin') {
             document.getElementById('view-admin').classList.add('active');
             loadAdminPanel();
+        } else if (view === 'post-delete') {
+            document.getElementById('view-post-delete').classList.add('active');
+            if (!currentUser) {
+                showToast('请先登录', 'error');
+                switchView('admin');
+            } else {
+                loadDeletePostsPage();
+            }
         }
         document.querySelectorAll('.nav-links a').forEach(a => a.classList.toggle('active', a.dataset.view === view));
         window.scrollTo(0, 0);
@@ -1477,6 +1510,96 @@
                 </div>
             </div>
         `).join('');
+    }
+
+    // ============================================================
+    //  文章删除管理页（多选删除）
+    // ============================================================
+    function openDeletePostsPage() { switchView('post-delete'); }
+
+    async function loadDeletePostsPage() {
+        const list = document.getElementById('delete-post-list');
+        if (list) list.innerHTML = '<div class="empty-tip">加载中...</div>';
+        try {
+            const data = await apiFetch('/posts');
+            posts = data.posts || [];
+            renderDeletePostsPage();
+        } catch (err) {
+            if (list) list.innerHTML = '<div class="empty-tip">加载失败：' + escapeHtml(err.message) + '</div>';
+        }
+    }
+
+    function canDeletePost(p) {
+        return !!(currentUser && (currentUser.role === 'super_admin' || (currentUser.role === 'admin' && p.author === currentUser.username)));
+    }
+
+    function renderDeletePostsPage() {
+        const container = document.getElementById('delete-post-list');
+        if (!container) return;
+        const sorted = [...posts].sort((a, b) => b.createdAt - a.createdAt);
+        const delCount = sorted.filter(canDeletePost).length;
+        const hint = document.getElementById('delete-page-hint');
+        if (hint) hint.textContent = `共 ${sorted.length} 篇文章，其中 ${delCount} 篇可删除（管理员只能删除自己的文章，超级管理员可删除全部）。勾选后点「删除所选」。`;
+        if (!sorted.length) {
+            container.innerHTML = '<div class="empty-tip">暂无文章</div>';
+            updateDeleteSelectionUi();
+            return;
+        }
+        container.innerHTML = sorted.map(p => {
+            const ok = canDeletePost(p);
+            return `
+            <div class="admin-blog-item delete-post-row">
+                <label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:${ok ? 'pointer' : 'not-allowed'};opacity:${ok ? '1' : '0.5'};">
+                    <input type="checkbox" class="delete-post-check" data-id="${p.id}" ${ok ? '' : 'disabled'} onchange="updateDeleteSelectionUi()" />
+                    <span class="item-title">${escapeHtml(p.title)}</span>
+                    <span class="item-sub">${formatDate(p.createdAt)} · by ${escapeHtml(p.authorDisplay || p.author || '未知')}${ok ? '' : ' · 无权限删除'}</span>
+                </label>
+            </div>`;
+        }).join('');
+        const all = document.getElementById('delete-select-all');
+        if (all) all.checked = false;
+        updateDeleteSelectionUi();
+    }
+
+    function toggleSelectAllPosts(checked) {
+        document.querySelectorAll('#delete-post-list .delete-post-check:not(:disabled)').forEach(cb => { cb.checked = !!checked; });
+        updateDeleteSelectionUi();
+    }
+
+    function selectedDeleteIds() {
+        return Array.from(document.querySelectorAll('#delete-post-list .delete-post-check:checked')).map(cb => cb.getAttribute('data-id'));
+    }
+
+    function updateDeleteSelectionUi() {
+        const ids = selectedDeleteIds();
+        const countEl = document.getElementById('delete-selected-count');
+        const btn = document.getElementById('delete-selected-btn');
+        if (countEl) countEl.textContent = '已选 ' + ids.length + ' 篇';
+        if (btn) btn.disabled = ids.length === 0;
+        const all = document.getElementById('delete-select-all');
+        const boxes = Array.from(document.querySelectorAll('#delete-post-list .delete-post-check:not(:disabled)'));
+        if (all) all.checked = boxes.length > 0 && boxes.every(cb => cb.checked);
+    }
+
+    async function handleDeleteSelected() {
+        const ids = selectedDeleteIds();
+        if (!ids.length) { showToast('请先勾选要删除的文章', 'error'); return; }
+        if (!confirm(`确认删除所选 ${ids.length} 篇文章？此操作不可恢复！`)) return;
+        const btn = document.getElementById('delete-selected-btn');
+        if (btn) { btn.disabled = true; btn.textContent = '删除中...'; }
+        try {
+            const r = await apiFetch('/posts/batch-delete', { method: 'POST', body: JSON.stringify({ ids }) });
+            const skipped = (r && r.skipped) || [];
+            const msg = `已删除 ${(r && r.deleted) || 0} 篇文章` + (skipped.length ? `，跳过 ${skipped.length} 篇（${skipped[0].reason || '无权限'}）` : '');
+            showToast(msg, skipped.length ? 'info' : 'success');
+            await loadDeletePostsPage();
+            renderAdminPostList();
+            if (currentView === 'home') loadPosts();
+        } catch (err) {
+            showToast('删除失败: ' + err.message, 'error');
+            if (btn) btn.textContent = '删除所选';
+            updateDeleteSelectionUi();
+        }
     }
 
     // ============================================================
@@ -1874,6 +1997,10 @@
     window.handleUnbindGithub = handleUnbindGithub;
     window.handleAddPost = handleAddPost;
     window.handleDelete = handleDelete;
+    window.openDeletePostsPage = openDeletePostsPage;
+    window.toggleSelectAllPosts = toggleSelectAllPosts;
+    window.updateDeleteSelectionUi = updateDeleteSelectionUi;
+    window.handleDeleteSelected = handleDeleteSelected;
     window.handleCreateUser = handleCreateUser;
     window.handleDeleteUser = handleDeleteUser;
     window.handleChangePassword = handleChangePassword;
