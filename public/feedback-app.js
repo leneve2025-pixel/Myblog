@@ -17,20 +17,66 @@
   var reviewFilter = '待审核';
   var draftTimer = null, toastTimer = null;
 
+  var adminAuthed = false;
+
   function currentRole(){
     try { return localStorage.getItem('nyan_role') === 'admin' ? 'admin' : 'user'; }
     catch (e) { return 'user'; }
   }
-  function isAdmin(){ return currentRole() === 'admin'; }
+  function isAdmin(){ return currentRole() === 'admin' && adminAuthed; }
+  function setRole(role){
+    try {
+      if (role === 'admin') localStorage.setItem('nyan_role', 'admin');
+      else localStorage.removeItem('nyan_role');
+    } catch (e) {}
+  }
   function applyRole(){
-    var role = currentRole();
+    var role = isAdmin() ? 'admin' : 'user';
     document.body.setAttribute('data-role', role);
     Array.prototype.forEach.call(document.querySelectorAll('#roleSwitch button'), function(b){
       b.classList.toggle('on', b.getAttribute('data-role') === role);
     });
-    if (!isAdmin() && ui.view === 'review') { go('home'); }
+    if (role !== 'admin' && ui.view === 'review') { go('home'); }
     else if (ui.view === 'review') renderReview();
     if (ui.view === 'detail') renderDetail();
+  }
+  function refreshAdminStatus(){
+    return api('/api/feedback/admin/status').then(function(r){
+      adminAuthed = !!(r && r.admin);
+      if (!adminAuthed) setRole('user');
+      return adminAuthed;
+    }).catch(function(){ adminAuthed = false; return false; });
+  }
+  function openAdminModal(){
+    var m = $('adminModal'); if (!m) return;
+    $('adminMsg').textContent = '';
+    $('adminPwd').value = '';
+    m.classList.remove('hidden');
+    setTimeout(function(){ try { $('adminPwd').focus(); } catch (e) {} }, 30);
+  }
+  function closeAdminModal(){ var m = $('adminModal'); if (m) m.classList.add('hidden'); }
+  function doAdminLogin(){
+    var pwd = $('adminPwd') ? $('adminPwd').value : '';
+    if (!pwd) { $('adminMsg').textContent = '请输入管理员密码'; return; }
+    var btn = $('adminLoginBtn');
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = '验证中...';
+    api('/api/feedback/admin/login', {method:'POST', body:{password: pwd}}).then(function(){
+      adminAuthed = true;
+      setRole('admin');
+      btn.disabled = false; btn.textContent = '登录';
+      closeAdminModal(); applyRole();
+      toast('管理员登录成功');
+      if (ui.view !== 'review') go('review');
+    }).catch(function(err){
+      btn.disabled = false; btn.textContent = '登录';
+      $('adminMsg').textContent = (err && err.message) ? err.message : '密码错误';
+    });
+  }
+  function doAdminLogout(){
+    api('/api/feedback/admin/logout', {method:'POST'}).catch(function(){}).then(function(){
+      adminAuthed = false; setRole('user'); applyRole(); toast('已退出管理员登录');
+    });
   }
   function verdictOf(st){
     if (st === '已修复') return {cls:'ok', text:'✔ 审核结论：已修复，感谢你的反馈！'};
@@ -86,7 +132,7 @@
   /* ---------- API ---------- */
   function api(path, opts){
     var o = opts || {};
-    var init = { method: o.method || 'GET', headers: { 'X-Role': currentRole() } };
+    var init = { method: o.method || 'GET', headers: {} };
     if (o.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(o.body);
@@ -575,12 +621,23 @@
   function initInteractions(){
     Array.prototype.forEach.call(document.querySelectorAll('#roleSwitch button'), function(b){
       b.addEventListener('click', function(){
-        var role = b.getAttribute('data-role') === 'admin' ? 'admin' : 'user';
-        try { localStorage.setItem('nyan_role', role); } catch (e) {}
-        applyRole();
-        toast(role === 'admin' ? '已切换为管理员视图' : '已切换为 USER 视图');
+        if (b.getAttribute('data-role') === 'admin') {
+          if (isAdmin()) { applyRole(); go('review'); return; }
+          if (adminAuthed) { setRole('admin'); applyRole(); go('review'); return; }
+          setRole('user'); applyRole(); openAdminModal(); return;
+        }
+        setRole('user'); applyRole(); toast('已切换为 USER 视图');
       });
     });
+    if ($('adminLoginBtn')) $('adminLoginBtn').addEventListener('click', doAdminLogin);
+    if ($('adminCancel')) $('adminCancel').addEventListener('click', closeAdminModal);
+    if ($('adminPwd')) $('adminPwd').addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.keyCode === 13) doAdminLogin();
+    });
+    if ($('adminModal')) $('adminModal').addEventListener('click', function(e){
+      if (e.target === $('adminModal')) closeAdminModal();
+    });
+    if ($('btnAdminLogout')) $('btnAdminLogout').addEventListener('click', doAdminLogout);
     document.addEventListener('click', function(e){
       var t = e.target.closest ? e.target.closest('[data-go]') : null;
       if (t) { e.preventDefault(); go(t.getAttribute('data-go')); }
@@ -675,5 +732,6 @@
   }
 
   window.addEventListener('hashchange', route);
-  initForm(); initInteractions(); renderOptions(); loadData(); route(); applyRole();
+  initForm(); initInteractions(); renderOptions(); loadData(); applyRole();
+  refreshAdminStatus().then(function(){ applyRole(); route(); });
 })();

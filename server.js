@@ -1075,6 +1075,44 @@ async function feedbackIsAdmin(req) {
     } catch (e) { return false; }
 }
 
+// 反馈平台管理员密码（Cookie 会话；默认与超管初始密码一致，可用 ADMIN_PASSWORD / FEEDBACK_ADMIN_PASSWORD 覆盖）
+const FB_ADMIN_PASSWORD = process.env.FEEDBACK_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '114514';
+const FB_ADMIN_COOKIE = 'fb_admin';
+function fbAdminToken() {
+    return crypto.createHmac('sha256', FB_ADMIN_PASSWORD).update('myblog-feedback-admin-v1').digest('hex');
+}
+function fbParseCookies(req) {
+    const out = {};
+    String(req.headers.cookie || '').split(';').forEach(part => {
+        const i = part.indexOf('=');
+        if (i > 0) { try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch (e) {} }
+    });
+    return out;
+}
+function fbIsAdminCookie(req) {
+    const token = fbParseCookies(req)[FB_ADMIN_COOKIE];
+    return Boolean(token) && token === fbAdminToken();
+}
+function fbAdminCookieHeader(clear) {
+    return FB_ADMIN_COOKIE + '=' + (clear ? '' : fbAdminToken()) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + (clear ? 0 : 7 * 24 * 3600);
+}
+async function fbIsAdminRequest(req) {
+    return fbIsAdminCookie(req) || (await feedbackIsAdmin(req));
+}
+
+app.post('/api/feedback/admin/login', (req, res) => {
+    const pwd = String((req.body || {}).password || '');
+    if (!pwd || pwd !== FB_ADMIN_PASSWORD) return res.status(401).json({ error: '管理员密码错误' });
+    res.setHeader('Set-Cookie', fbAdminCookieHeader(false));
+    res.json({ ok: true });
+});
+app.post('/api/feedback/admin/logout', (req, res) => {
+    res.setHeader('Set-Cookie', fbAdminCookieHeader(true));
+    res.json({ ok: true });
+});
+app.get('/api/feedback/admin/status', async (req, res) => {
+    res.json({ admin: await fbIsAdminRequest(req) });
+});
 app.get('/api/feedback/bootstrap', async (req, res) => {
     try {
         const data = await readFeedbackData();
@@ -1100,7 +1138,7 @@ app.patch('/api/feedback/reports/:id', async (req, res) => {
     try {
         const body = req.body || {};
         if (body.set && Object.keys(body.set).length > 0) {
-            const admin = await feedbackIsAdmin(req);
+            const admin = await fbIsAdminRequest(req);
             if (!admin) return res.status(403).json({ error: '需要管理员登录才能审核工单' });
         }
         const report = await mutateFeedback(d => fbPatch(d, req.params.id, body));
@@ -1110,7 +1148,7 @@ app.patch('/api/feedback/reports/:id', async (req, res) => {
 
 app.post('/api/feedback/reports/:id/comments', async (req, res) => {
     try {
-        const official = await feedbackIsAdmin(req);
+        const official = await fbIsAdminRequest(req);
         const comment = await mutateFeedback(d => fbAddComment(d, req.params.id, req.body || {}, official));
         res.status(201).json({ comment });
     } catch (e) { res.status(e.statusCode || 500).json({ error: e.message }); }

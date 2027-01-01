@@ -314,6 +314,11 @@ label.field .hint{font-weight:400;color:var(--text-3);font-size:12px}
 .role-switch button.on{background:var(--primary-container);color:var(--primary)}
 .role-switch button[data-role="admin"].on{background:var(--tertiary-container);color:var(--tertiary)}
 body[data-role="user"] .admin-only{display:none!important}
+.modal-mask{position:fixed;inset:0;z-index:100;background:rgba(4,3,12,.66);backdrop-filter:blur(6px);display:grid;place-items:center;padding:20px}
+.modal{width:min(360px,100%);background:var(--surface);border:1px solid var(--line);border-radius:26px;padding:24px;box-shadow:var(--shadow)}
+.modal h3{margin:0 0 6px;font-size:19px;letter-spacing:-.03em}
+.modal input{margin-top:12px}
+.modal-msg{color:var(--danger);min-height:18px;margin-top:8px;font-size:12px}
 .verdict{padding:12px 16px;border-radius:16px;font-size:13px;font-weight:650;margin:0 0 16px;background:var(--surface-2);border:1px solid var(--line-soft);color:var(--primary)}
 .verdict.ok{color:var(--success);border-color:rgba(156,230,180,.38)}
 .verdict.no{color:var(--tertiary);border-color:rgba(255,179,159,.38)}
@@ -528,7 +533,10 @@ body[data-role="user"] .admin-only{display:none!important}
 <section class="view hidden" id="view-review">
   <div class="section-head">
     <div><div class="eyebrow">Moderation</div><h2>审核面板</h2></div>
-    <p>管理员专用 · 审核工单并告知用户是否修复</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <p style="margin:0">管理员专用 · 审核工单并告知用户是否修复</p>
+      <button class="btn btn-outline btn-sm" id="btnAdminLogout" type="button">退出管理</button>
+    </div>
   </div>
   <div class="panel" style="margin-bottom:18px">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
@@ -622,6 +630,18 @@ body[data-role="user"] .admin-only{display:none!important}
   <button data-go="review" class="admin-only"><span>⚖</span>审核</button>
   <button data-go="guide"><span>✦</span>机制</button>
 </nav>
+<div class="modal-mask hidden" id="adminModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+    <h3 id="adminModalTitle">管理员登录</h3>
+    <p class="tiny" style="margin:0">请输入管理员密码以进入审核面板。</p>
+    <input type="password" id="adminPwd" maxlength="64" placeholder="管理员密码" autocomplete="current-password">
+    <div class="modal-msg" id="adminMsg"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px">
+      <button class="btn btn-outline btn-sm" id="adminCancel" type="button">取消</button>
+      <button class="btn btn-primary btn-sm" id="adminLoginBtn" type="button">登录</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 </div>
 
