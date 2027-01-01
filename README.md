@@ -85,4 +85,4 @@ npm start                  # http://localhost:3000
 
 ## 本地草稿
 
-在「发布」页编辑时，标题 / 封面 / 正文会自动保存到浏览器 `localStorage`（`blog_draft`，含保存时间），输入防抖 250ms，并在页面刷新、关闭或切后台（`beforeunload` / `pagehide` / `visibilitychange`）时立即落盘。下次进入发布页会弹出「发现未发布的草稿」，可点「使用草稿」继续编辑或「删除草稿」清空，也可「暂不使用」先放着。
+「发布」页与管理后台的「快捷发布」表单都支持本地草稿：标题 / 封面 / 正文自动保存到浏览器 `localStorage`（发布页 `blog_draft`、后台快捷发布 `blog_admin_draft`，含保存时间），输入防抖 250ms，并在页面刷新、关闭或切后台（`beforeunload` / `pagehide` / `visibilitychange`）时立即落盘。下次进入对应页面会弹出「发现未发布的草稿（发布页 / 管理后台快捷发布）」，可点「使用草稿」继续编辑、「删除草稿」清空，或「暂不使用」先放着；发布成功后对应草稿自动清除。

@@ -780,9 +780,9 @@
                     <div class="panel admin-only">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>发布新文章</h4>
                         <form class="add-form" onsubmit="handleAddPost(event)">
-                            <input class="field" type="text" id="add-title" placeholder="标题" required style="margin-bottom:10px;" />
-                            <input class="field" type="text" id="add-cover" placeholder="封面图 URL（可选）" style="margin-bottom:10px;" />
-                            <textarea class="field" id="add-content" placeholder="正文" required style="margin-bottom:12px;"></textarea>
+                            <input class="field" type="text" id="add-title" placeholder="标题" required style="margin-bottom:10px;" oninput="saveAdminDraft()" />
+                            <input class="field" type="text" id="add-cover" placeholder="封面图 URL（可选）" style="margin-bottom:10px;" oninput="saveAdminDraft()" />
+                            <textarea class="field" id="add-content" placeholder="正文" required style="margin-bottom:12px;" oninput="saveAdminDraft()"></textarea>
                             <button type="submit" class="btn">发布</button>
                         </form>
                     </div>
@@ -1018,13 +1018,20 @@
 
     // ============================================================
     //  草稿管理（本地 localStorage，刷新 / 退出自动保存；下次进入可选择删除或使用）
+    //  支持两处表单：publish = 发布页，admin = 管理后台快捷发布
     // ============================================================
+    const DRAFT_FORMS = {
+        publish: { key: 'blog_draft', title: 'pub-title', content: 'pub-content', cover: 'pub-cover-url', preview: 'cover-preview', name: '发布页' },
+        admin: { key: 'blog_admin_draft', title: 'add-title', content: 'add-content', cover: 'add-cover', preview: '', name: '管理后台快捷发布' }
+    };
+    let draftTarget = 'publish';
     let draftTimer = null;
-    let draftPromptSig = '';
+    let adminDraftTimer = null;
+    const draftPromptSig = { publish: '', admin: '' };
 
-    function readDraft() {
+    function readDraft(target) {
         try {
-            const raw = localStorage.getItem('blog_draft');
+            const raw = localStorage.getItem(DRAFT_FORMS[target || 'publish'].key);
             if (!raw) return null;
             const d = JSON.parse(raw);
             if (!d || (!d.title && !d.content && !d.cover)) return null;
@@ -1032,50 +1039,62 @@
         } catch (e) { return null; }
     }
 
-    function saveDraftNow() {
+    function saveDraftNow(target) {
+        const t = target || 'publish';
+        const f = DRAFT_FORMS[t];
         try {
-            const title = document.getElementById('pub-title')?.value || '';
-            const content = document.getElementById('pub-content')?.value || '';
-            const cover = document.getElementById('pub-cover-url')?.value || '';
+            const title = document.getElementById(f.title)?.value || '';
+            const content = document.getElementById(f.content)?.value || '';
+            const cover = document.getElementById(f.cover)?.value || '';
             if (title.trim() || content.trim() || cover.trim()) {
-                localStorage.setItem('blog_draft', JSON.stringify({ title, content, cover, savedAt: Date.now() }));
+                localStorage.setItem(f.key, JSON.stringify({ title, content, cover, savedAt: Date.now() }));
             } else {
-                localStorage.removeItem('blog_draft');
+                localStorage.removeItem(f.key);
             }
         } catch (e) {}
     }
 
     function saveDraft() {
         clearTimeout(draftTimer);
-        draftTimer = setTimeout(saveDraftNow, 250);
+        draftTimer = setTimeout(() => saveDraftNow('publish'), 250);
     }
 
-    function clearDraft() {
-        try { localStorage.removeItem('blog_draft'); } catch (e) {}
+    function saveAdminDraft() {
+        clearTimeout(adminDraftTimer);
+        adminDraftTimer = setTimeout(() => saveDraftNow('admin'), 250);
+    }
+
+    function clearDraft(target) {
+        try { localStorage.removeItem(DRAFT_FORMS[target || 'publish'].key); } catch (e) {}
     }
 
     // 刷新 / 关闭页面 / 切到后台时立刻落盘，避免 250ms 防抖窗口内丢内容
-    window.addEventListener('beforeunload', saveDraftNow);
-    window.addEventListener('pagehide', saveDraftNow);
+    window.addEventListener('beforeunload', () => { saveDraftNow('publish'); saveDraftNow('admin'); });
+    window.addEventListener('pagehide', () => { saveDraftNow('publish'); saveDraftNow('admin'); });
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') saveDraftNow();
+        if (document.visibilityState === 'hidden') { saveDraftNow('publish'); saveDraftNow('admin'); }
     });
 
-    function maybePromptDraft() {
+    function maybePromptDraft(target) {
+        const t = target || 'publish';
         const modal = document.getElementById('draft-modal');
         if (!modal) return;
-        const d = readDraft();
+        const f = DRAFT_FORMS[t];
+        const d = readDraft(t);
         if (!d) { modal.classList.remove('show'); return; }
-        const titleEl = document.getElementById('pub-title');
-        const contentEl = document.getElementById('pub-content');
-        const coverEl = document.getElementById('pub-cover-url');
+        const titleEl = document.getElementById(f.title);
+        const contentEl = document.getElementById(f.content);
+        const coverEl = document.getElementById(f.cover);
         const sameTitle = (titleEl?.value || '') === (d.title || '');
         const sameContent = (contentEl?.value || '') === (d.content || '');
         const sameCover = (coverEl?.value || '') === (d.cover || '');
         if (sameTitle && sameContent && sameCover) { modal.classList.remove('show'); return; }
         const sig = String(d.savedAt || 0) + '|' + (d.title || '') + '|' + (d.content || '').length;
-        if (draftPromptSig === sig) return;
-        draftPromptSig = sig;
+        if (draftPromptSig[t] === sig) return;
+        draftPromptSig[t] = sig;
+        draftTarget = t;
+        const heading = document.getElementById('draft-modal-title');
+        if (heading) heading.textContent = '发现未发布的草稿（' + f.name + '）';
         const meta = document.getElementById('draft-meta');
         if (meta) {
             const when = d.savedAt ? formatDate(d.savedAt) : '';
@@ -1090,33 +1109,41 @@
     }
 
     function useDraft() {
-        const d = readDraft();
+        const f = DRAFT_FORMS[draftTarget] || DRAFT_FORMS.publish;
+        const d = readDraft(draftTarget);
         if (!d) { closeDraftPrompt(); return; }
-        const titleEl = document.getElementById('pub-title');
-        const contentEl = document.getElementById('pub-content');
-        const coverEl = document.getElementById('pub-cover-url');
+        const titleEl = document.getElementById(f.title);
+        const contentEl = document.getElementById(f.content);
+        const coverEl = document.getElementById(f.cover);
         if (titleEl) titleEl.value = d.title || '';
         if (contentEl) contentEl.value = d.content || '';
         if (coverEl) coverEl.value = d.cover || '';
-        const preview = document.getElementById('cover-preview');
-        if (preview) {
-            if (d.cover) { preview.src = resolveAsset(d.cover); preview.style.display = 'block'; }
-            else { preview.style.display = 'none'; preview.removeAttribute('src'); }
+        if (f.preview) {
+            const preview = document.getElementById(f.preview);
+            if (preview) {
+                if (d.cover) { preview.src = resolveAsset(d.cover); preview.style.display = 'block'; }
+                else { preview.style.display = 'none'; preview.removeAttribute('src'); }
+            }
         }
+        draftPromptSig[draftTarget] = '';
         closeDraftPrompt();
         showToast('已使用草稿，可继续编辑', 'success');
     }
 
     function deleteDraft() {
-        clearDraft();
-        const titleEl = document.getElementById('pub-title');
-        const contentEl = document.getElementById('pub-content');
-        const coverEl = document.getElementById('pub-cover-url');
+        const f = DRAFT_FORMS[draftTarget] || DRAFT_FORMS.publish;
+        clearDraft(draftTarget);
+        const titleEl = document.getElementById(f.title);
+        const contentEl = document.getElementById(f.content);
+        const coverEl = document.getElementById(f.cover);
         if (titleEl) titleEl.value = '';
         if (contentEl) contentEl.value = '';
         if (coverEl) coverEl.value = '';
-        const preview = document.getElementById('cover-preview');
-        if (preview) { preview.style.display = 'none'; preview.removeAttribute('src'); }
+        if (f.preview) {
+            const preview = document.getElementById(f.preview);
+            if (preview) { preview.style.display = 'none'; preview.removeAttribute('src'); }
+        }
+        draftPromptSig[draftTarget] = '';
         closeDraftPrompt();
         showToast('已删除草稿', 'info');
     }
@@ -1317,7 +1344,7 @@
                 showToast('请先登录', 'error');
                 switchView('admin');
             } else {
-                maybePromptDraft();
+                maybePromptDraft('publish');
             }
         } else if (view === 'admin') {
             document.getElementById('view-admin').classList.add('active');
@@ -1503,8 +1530,8 @@
             document.getElementById('pub-content').value = '';
             document.getElementById('pub-cover-url').value = '';
             document.getElementById('cover-preview').style.display = 'none';
-            clearDraft();
-            draftPromptSig = '';
+            clearDraft('publish');
+            draftPromptSig.publish = '';
             if (currentView === 'home') loadPosts();
             switchView('home');
         } catch (err) {
@@ -1562,6 +1589,7 @@
                     document.getElementById('avatar-preview').style.display = 'block';
                     document.getElementById('avatar-url').value = currentUser.avatar;
                 }
+                maybePromptDraft('admin');
                 await loadAdminPosts();
                 if (currentUser.role === 'super_admin') loadUserList();
             } else {
@@ -1940,6 +1968,8 @@
             document.getElementById('add-title').value = '';
             document.getElementById('add-content').value = '';
             document.getElementById('add-cover').value = '';
+            clearDraft('admin');
+            draftPromptSig.admin = '';
             await loadAdminPosts();
             if (currentView === 'home') loadPosts();
         } catch (err) {
@@ -2122,6 +2152,7 @@
     window.handlePublish = handlePublish;
     window.insertImage = insertImage;
     window.saveDraft = saveDraft;
+    window.saveAdminDraft = saveAdminDraft;
     window.useDraft = useDraft;
     window.deleteDraft = deleteDraft;
     window.closeDraftPrompt = closeDraftPrompt;
