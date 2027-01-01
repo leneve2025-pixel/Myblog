@@ -1,14 +1,14 @@
 # MyBlog — GitHub 存储版
 
-个人博客，Express + GitHub 仓库存储，可直接部署到 Render。内置 MD3E 风格的**反馈 / 漏洞追踪平台**（`/feedback`）。
+个人博客，Express + GitHub 仓库存储，可直接部署到 Render。反馈平台已迁移至独立的 [XPAX 反馈站](https://xpax.onrender.com)，旧入口 `/feedback` 会 302 跳转过去。
 
 ## 架构
 
 - **后端**：Node.js / Express，`server.js`（零额外 SDK 依赖，Node 18+ 内置 fetch 调 GitHub API）
 - **存储**：GitHub 数据仓库（默认 `leneve2025-pixel/Myblogdata`），不再依赖树莓派 SSH
-  - `index.json` 文章索引 / `users.json` 用户 / `config.json` 站点配置 / `feedback.json` 反馈平台数据
+  - `index.json` 文章索引 / `users.json` 用户 / `config.json` 站点配置
   - `posts/` 文章与评论 / `uploads/` 上传图片（Git Data API 写 blob，支持较大文件）
-- **前端**：单文件 `public/index.html`（MD3 深色主题）；反馈平台 `public/feedback.html` + `public/feedback-app.js`（MD3E 风格）
+- **前端**：单文件 `public/index.html`（MD3 深色主题）
 - 写入通过 Git Data API（blob → tree → commit → ref）完成，失败自动重试，避免 sha 冲突
 
 ## 环境变量
@@ -38,14 +38,12 @@ npm start                  # http://localhost:3000
 3. Environment 添加 `GITHUB_TOKEN`（数据仓库 `Myblogdata` 的 Contents 读写权限）
 4. `render.yaml` 已内置 `GITHUB_REPO=leneve2025-pixel/Myblogdata`、`GITHUB_BRANCH=main`
 
-## 反馈平台（`/feedback`）
+## 反馈平台
 
-- 首页：统计 + 七类分类（AVE 想法 / BVE 严重问题 / CVE 非严重问题 / DVE 重大安全事故 / EVE 后端安全事故 / FVE 前端安全事故 / GVE 上游问题）
-- 工单列表：状态 / 分类筛选、搜索、排序
-- 工单详情：审核结论横幅、点赞、收藏、评论、上下篇
-- 提交反馈：编号自动生成 `[类别]VE[YY]-[M]-[D]`，表单草稿本地缓存
-- 角色：USER / 管理员切换；管理员可在「审核面板」改状态并发布官方「是否修复」结论（服务端校验管理员会话）
-- 数据存于数据仓库 `feedback.json`
+反馈已迁移到独立的 **XPAX 反馈站**：https://xpax.onrender.com （独立仓库 `leneve2025-pixel/nyanlight-feedback`）。
+
+- 首页「反馈」导航与页脚「反馈平台」入口均指向 XPAX 反馈站
+- 旧路径 `/feedback` 302 跳转到 XPAX 反馈站
 
 ## 默认管理员
 
