@@ -53,6 +53,14 @@ npm start                  # http://localhost:3000
 - 首页「反馈」导航与页脚「反馈平台」入口均指向 XPAX 反馈站
 - 旧路径 `/feedback` 302 跳转到 XPAX 反馈站
 
+## 绑定 GitHub（现有账号）
+
+登录任意现有账号（用户名 / 密码登录或 GitHub 登录后）→ 管理后台 →「GitHub 账号绑定」：
+
+- 点「绑定 GitHub」授权后，当前账号会记录 GitHub 身份（`githubId`、`github`）；之后直接点「使用 GitHub 登录」就会进入这个现有账号
+- 一个 GitHub 只能绑定一个账号；可随时「解绑 GitHub」
+- GitHub 登录只按已绑定的 GitHub 身份匹配，不会按同名用户名自动关联
+
 ## GitHub 登录
 
 登录区支持「使用 GitHub 登录」（与 XPAX 反馈站共用同一个 GitHub OAuth App）：

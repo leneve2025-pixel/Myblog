@@ -547,7 +547,10 @@ app.get('/api/auth/status', async (req, res) => {
             user: {
                 username: user.username,
                 role: user.role,
-                displayName: user.displayName || user.username
+                displayName: user.displayName || user.username,
+                avatar: user.avatar || '',
+                github: user.github || '',
+                githubBound: Boolean(user.githubId)
             }
         });
     } catch (err) {
@@ -579,7 +582,13 @@ function ghOauthVerify(token) {
 
 app.get('/api/auth/github/start', (req, res) => {
     if (!GITHUB_OAUTH_ENABLED) return res.redirect('/?oauth_error=not_configured');
-    const state = ghOauthSign({ n: crypto.randomBytes(8).toString('hex'), exp: Date.now() + 10 * 60 * 1000 });
+    const intent = req.query.intent === 'bind' ? 'bind' : 'login';
+    const payload = { n: crypto.randomBytes(8).toString('hex'), exp: Date.now() + 10 * 60 * 1000, i: intent };
+    if (intent === 'bind') {
+        if (!req.session || !req.session.username) return res.redirect('/?oauth_error=login_required');
+        payload.u = req.session.username;
+    }
+    const state = ghOauthSign(payload);
     const params = new URLSearchParams({
         client_id: CONFIG.GITHUB_OAUTH_CLIENT_ID,
         redirect_uri: GH_OAUTH_REDIRECT,
@@ -622,10 +631,22 @@ app.get('/api/auth/github/callback', async (req, res) => {
         const avatar = String(gh.avatar_url || '');
         const usersData = await getUsers();
         if (!usersData.users) usersData.users = [];
-        let user = usersData.users.find(u => u.githubId === gid) ||
-                   usersData.users.find(u => String(u.username).toLowerCase() === login.toLowerCase());
+        const stateMode = (st && st.i) || 'login';
+        if (stateMode === 'bind') {
+            // 绑定到当前已登录的现有账号
+            const boundUser = usersData.users.find(u => u.username === st.u);
+            if (!boundUser) return res.redirect(back + 'user');
+            const other = usersData.users.find(u => u.githubId === gid && u.username !== boundUser.username);
+            if (other) return res.redirect(back + 'already_bound');
+            boundUser.githubId = gid;
+            boundUser.github = gh.login || login;
+            if (avatar && !boundUser.avatar) boundUser.avatar = avatar;
+            await saveUsers(usersData);
+            return res.redirect('/?github=bind_ok');
+        }
+        // 登录：仅按已绑定的 githubId 匹配，不按用户名自动关联，避免同名 GitHub 账号接管本地账号
+        let user = usersData.users.find(u => u.githubId === gid);
         if (user) {
-            user.githubId = gid;
             if (!user.github) user.github = gh.login || login;
             if (!user.displayName) user.displayName = displayName;
             if (avatar && !user.avatar) user.avatar = avatar;
@@ -652,6 +673,21 @@ app.get('/api/auth/github/callback', async (req, res) => {
     } catch (err) {
         console.error('GitHub 登录回调错误:', err.message);
         res.redirect(back + 'exchange');
+    }
+});
+
+app.post('/api/auth/github/unbind', async (req, res) => {
+    try {
+        if (!req.session || !req.session.username) return res.status(401).json({ error: '未登录' });
+        const usersData = await getUsers();
+        const user = usersData.users.find(u => u.username === req.session.username);
+        if (!user) return res.status(404).json({ error: '用户不存在' });
+        delete user.githubId;
+        delete user.github;
+        await saveUsers(usersData);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: '解绑失败' });
     }
 });
 
@@ -711,7 +747,10 @@ app.get('/api/bootstrap', async (req, res) => {
                     user: {
                         username: user.username,
                         role: user.role,
-                        displayName: user.displayName || user.username
+                        displayName: user.displayName || user.username,
+                        avatar: user.avatar || '',
+                        github: user.github || '',
+                        githubBound: Boolean(user.githubId)
                     }
                 };
             }

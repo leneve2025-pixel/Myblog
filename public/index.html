@@ -461,6 +461,7 @@
         .login-card .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 20px; }
         .login-card .field { margin-bottom: 14px; }
         .login-btn { width: 100%; }
+        .detail-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
         .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
@@ -757,6 +758,16 @@
                             <button class="btn" onclick="handleChangePassword()">修改</button>
                         </div>
                     </div>
+                    <!-- GitHub 绑定 -->
+                    <div class="panel">
+                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>GitHub 账号绑定</h4>
+                        <p class="hint-text" id="github-bind-status">未绑定 GitHub</p>
+                        <div class="row">
+                            <a class="btn" id="github-bind-btn" href="/api/auth/github/start?intent=bind" style="text-decoration:none;">绑定 GitHub</a>
+                            <button class="btn btn-danger-ghost" id="github-unbind-btn" onclick="handleUnbindGithub()" style="display:none;">解绑 GitHub</button>
+                        </div>
+                        <p class="hint-text">绑定后可直接用这个 GitHub 账号登录当前现有账号（用户名 / 密码登录仍然可用）。</p>
+                    </div>
                     <!-- 快捷发布 -->
                     <div class="panel admin-only">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>发布新文章</h4>
@@ -850,6 +861,7 @@
     //  全局状态
     // ============================================================
     let currentUser = null;
+    let githubAuthEnabled = false;
     let posts = [];
     let currentView = 'home';
     let blogTitle = '我的博客';
@@ -1077,7 +1089,10 @@
             const data = await apiFetch(`/posts/${id}`);
             const post = data.post;
             if (!post) throw new Error('文章不存在');
+            const realId = post.id || id;
+            const canDelete = currentUser && (currentUser.role === 'super_admin' || (currentUser.role === 'admin' && post.author === currentUser.username));
             document.getElementById('detail-content').innerHTML = `
+                ${canDelete ? `<div class="detail-toolbar"><button class="btn btn-danger-ghost btn-sm" onclick="handleDelete('${realId}')">${ic('trash', 13)} 删除这篇文章</button></div>` : ''}
                 <h1 class="detail-title">${escapeHtml(post.title)}</h1>
                 <div class="detail-meta">
                     <span>${ic('calendar', 13)} ${formatDate(post.createdAt)}</span>
@@ -1089,7 +1104,7 @@
                 <div class="detail-content">${renderContent(post.content)}</div>
             `;
             renderComments(post);
-            window._currentPostId = post.id || id;
+            window._currentPostId = realId;
         } catch (err) {
             const dc = document.getElementById('detail-content');
             if (dc) dc.innerHTML = `<div class="empty-tip" style="color:var(--error);">加载失败：${escapeHtml(err.message)}</div>`;
@@ -1395,6 +1410,25 @@
                     document.querySelectorAll('.super-only').forEach(el => el.style.display = 'none');
                 }
                 document.getElementById('display-name-input').value = currentUser.displayName || currentUser.username;
+                const ghStatusEl = document.getElementById('github-bind-status');
+                const ghBindBtn = document.getElementById('github-bind-btn');
+                const ghUnbindBtn = document.getElementById('github-unbind-btn');
+                if (ghStatusEl && ghBindBtn && ghUnbindBtn) {
+                    ghBindBtn.href = BASE_PATH + '/api/auth/github/start?intent=bind';
+                    if (!githubAuthEnabled) {
+                        ghStatusEl.textContent = '未启用 GitHub 登录（缺少 GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET）';
+                        ghBindBtn.style.display = 'none';
+                        ghUnbindBtn.style.display = 'none';
+                    } else if (currentUser.githubBound) {
+                        ghStatusEl.textContent = '已绑定 GitHub：' + (currentUser.github || '已绑定');
+                        ghBindBtn.style.display = 'none';
+                        ghUnbindBtn.style.display = 'inline-flex';
+                    } else {
+                        ghStatusEl.textContent = '未绑定 GitHub';
+                        ghBindBtn.style.display = 'inline-flex';
+                        ghUnbindBtn.style.display = 'none';
+                    }
+                }
                 if (currentUser.avatar) {
                     document.getElementById('avatar-preview').src = resolveAsset(currentUser.avatar);
                     document.getElementById('avatar-preview').style.display = 'block';
@@ -1634,6 +1668,17 @@
         }
     }
 
+    async function handleUnbindGithub() {
+        if (!confirm('确认解绑当前账号绑定的 GitHub？解绑后该 GitHub 将不能直接登录这个账号。')) return;
+        try {
+            await apiFetch('/auth/github/unbind', { method: 'POST' });
+            showToast('已解绑 GitHub', 'success');
+            await loadAdminPanel();
+        } catch (err) {
+            showToast('解绑失败: ' + err.message, 'error');
+        }
+    }
+
     async function handleLogout() {
         try {
             await apiFetch('/auth/logout', { method: 'POST' });
@@ -1733,9 +1778,13 @@
                 state: 'GitHub 授权状态失效，请重试',
                 nocode: 'GitHub 授权已取消',
                 exchange: 'GitHub 授权失败，请重试',
-                profile: '无法获取 GitHub 用户信息'
+                profile: '无法获取 GitHub 用户信息',
+                login_required: '请先登录现有账号后再绑定 GitHub',
+                already_bound: '该 GitHub 账号已绑定到其他账号',
+                user: '未找到当前账号'
             };
             if (gh === 'ok') showToast('GitHub 登录成功', 'success');
+            else if (gh === 'bind_ok') showToast('GitHub 绑定成功，之后可用 GitHub 登录此账号', 'success');
             else if (err) showToast('GitHub 登录失败：' + (msgs[err] || err), 'error');
             if (gh || err) {
                 try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
@@ -1769,9 +1818,10 @@
             }
 
             if (data.githubAuth) {
+                githubAuthEnabled = Boolean(data.githubAuth.enabled);
                 const gbtn = document.getElementById('github-login-btn');
                 if (gbtn) {
-                    gbtn.style.display = data.githubAuth.enabled ? 'block' : 'none';
+                    gbtn.style.display = githubAuthEnabled ? 'block' : 'none';
                     gbtn.href = BASE_PATH + '/api/auth/github/start';
                 }
             }
@@ -1820,6 +1870,7 @@
     window.goHome = goHome;
     window.handleLogin = handleLogin;
     window.handleLogout = handleLogout;
+    window.handleUnbindGithub = handleUnbindGithub;
     window.handleAddPost = handleAddPost;
     window.handleDelete = handleDelete;
     window.handleCreateUser = handleCreateUser;
