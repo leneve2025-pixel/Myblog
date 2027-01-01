@@ -1,7 +1,8 @@
 // ============================================================
-//  个人博客服务端（树莓派 SSH/SFTP 存储版）
-//  - 数据（index/users/config/posts/uploads）通过 SSH/SFTP 存储在树莓派 /BLOG 目录
-//  - 默认连接 wh.frp.one:58373，可通过环境变量覆盖
+//  个人博客服务端（GitHub 存储版）
+//  - 数据（index/users/config/posts/uploads/feedback）通过 GitHub Contents / Git Data API
+//    存储在 GITHUB_REPO（默认 leneve2025-pixel/Myblogdata）
+//  - 环境变量：GITHUB_TOKEN（必填）、GITHUB_REPO、GITHUB_BRANCH
 //  - 启动：node server.js（默认端口 3000）
 // ============================================================
 
@@ -11,104 +12,167 @@ const bodyParser = require('body-parser');
 const crypto = require('crypto');
 const multer = require('multer');
 const path = require('path');
-const SftpClient = require('ssh2-sftp-client');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ============================================================
-//  用户配置区（树莓派 SSH 连接信息）
+//  用户配置区
 // ============================================================
 const CONFIG = {
-    SSH_HOST: process.env.SSH_HOST || 'wh.frp.one',
-    SSH_PORT: Number(process.env.SSH_PORT || 58373),
-    SSH_USER: process.env.SSH_USER || 'pi',
-    SSH_PASSWORD: process.env.SSH_PASSWORD || '123',
-    SSH_BASE_DIR: process.env.SSH_BASE_DIR || '/BLOG', // 树莓派根目录下的 BLOG 目录
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN || '',
+    GITHUB_REPO: process.env.GITHUB_REPO || 'leneve2025-pixel/Myblogdata',
+    GITHUB_BRANCH: process.env.GITHUB_BRANCH || 'main',
+    GITHUB_DATA_PREFIX: process.env.GITHUB_DATA_PREFIX || '',
     SUPER_ADMIN: {
-        username: 'xiaohai',
-        password: '114514'
+        username: process.env.SUPER_ADMIN_USER || 'xiaohai',
+        password: process.env.SUPER_ADMIN_PASS || '114514'
     },
+    SESSION_SECRET: process.env.SESSION_SECRET || 'myblog-github-secret-key',
     CACHE_TTL: 300
 };
 
-// ============================================================
-//  SSH/SFTP 存储层
-// ============================================================
-let sftpClient = null;
-let sftpConnecting = null;
+if (!CONFIG.GITHUB_TOKEN) {
+    console.error('❌ 缺少 GITHUB_TOKEN：请在环境变量中设置有 repo 权限的 GitHub Token');
+    process.exit(1);
+}
+const GH_OWNER = CONFIG.GITHUB_REPO.split('/')[0];
+const GH_REPO = CONFIG.GITHUB_REPO.split('/')[1];
+if (!GH_OWNER || !GH_REPO) {
+    console.error('❌ GITHUB_REPO 格式应为 owner/repo，当前：' + CONFIG.GITHUB_REPO);
+    process.exit(1);
+}
+const GH_BRANCH = CONFIG.GITHUB_BRANCH;
+const GH_PREFIX = CONFIG.GITHUB_DATA_PREFIX ? CONFIG.GITHUB_DATA_PREFIX.replace(/^\/+|\/+$/g, '') + '/' : '';
 
-function remotePath(relPath) {
-    return CONFIG.SSH_BASE_DIR + '/' + relPath;
+// ============================================================
+//  GitHub 存储层（不依赖 octokit，Node 18+ 内置 fetch）
+// ============================================================
+function ghUrlPath(rel) {
+    return (GH_PREFIX + rel).split('/').map(encodeURIComponent).join('/');
 }
 
-async function getSftp() {
-    if (sftpClient && sftpClient.sftp) return sftpClient;
-    if (sftpConnecting) return sftpConnecting;
-    sftpConnecting = (async () => {
-        const client = new SftpClient();
-        await client.connect({
-            host: CONFIG.SSH_HOST,
-            port: CONFIG.SSH_PORT,
-            username: CONFIG.SSH_USER,
-            password: CONFIG.SSH_PASSWORD,
-            readyTimeout: 60000,
-            retries: 3,
-            retry_factor: 1.5,
-            retry_minTimeout: 2000,
-            keepaliveInterval: 10000
-        });
-        // 确保 /BLOG、/BLOG/posts、/BLOG/uploads 存在
-        for (const sub of ['', 'posts', 'uploads']) {
-            try { await client.mkdir(remotePath(sub), true); } catch (e) { /* 已存在则忽略 */ }
-        }
-        sftpClient = client;
-        const drop = () => { if (sftpClient === client) sftpClient = null; };
-        client.on('close', drop);
-        client.on('end', drop);
-        return client;
-    })();
-    try {
-        return await sftpConnecting;
-    } finally {
-        sftpConnecting = null;
+async function ghFetch(apiPath, opts) {
+    const o = opts || {};
+    const res = await fetch('https://api.github.com' + apiPath, {
+        method: o.method || 'GET',
+        headers: {
+            'Authorization': 'Bearer ' + CONFIG.GITHUB_TOKEN,
+            'Accept': o.accept || 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'myblog-github-storage'
+        },
+        body: o.body ? JSON.stringify(o.body) : undefined
+    });
+    return res;
+}
+
+async function ghJson(apiPath, opts) {
+    const res = await ghFetch(apiPath, opts);
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+        const err = new Error((data && data.message) || ('GitHub 请求失败 (' + res.status + ')'));
+        err.status = res.status;
+        throw err;
     }
+    return data;
 }
 
 function isNotFound(err) {
-    const msg = String((err && err.message) || '');
-    return /no such file|not exist|enoent|eof|failure/i.test(msg);
+    if (!err) return false;
+    if (err.status === 404) return true;
+    return /no such file|not exist|enoent|eof/i.test(String(err.message || ''));
 }
 
-async function readRemote(relPath) {
-    const client = await getSftp();
+// 读取文本（不存在返回 null）
+async function readRemote(rel) {
+    const buf = await readRemoteBuffer(rel);
+    return buf ? buf.toString('utf8') : null;
+}
+
+async function readRemoteBuffer(rel) {
+    const res = await ghFetch('/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + ghUrlPath(rel) + '?ref=' + encodeURIComponent(GH_BRANCH), { accept: 'application/vnd.github.raw' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('GitHub 读取失败 (' + res.status + ')');
+    return Buffer.from(await res.arrayBuffer());
+}
+
+// 写入（Git Data API：blob → tree → commit → 更新 ref；支持二进制与较大文件）
+async function writeRemoteBuffer(rel, buffer, message) {
+    const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
+    const filePath = (GH_PREFIX + rel);
+    const blob = await ghJson(repoBase + '/git/blobs', {
+        method: 'POST',
+        body: { content: Buffer.from(buffer).toString('base64'), encoding: 'base64' }
+    });
+    for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+            const ref = await ghJson(repoBase + '/git/ref/heads/' + encodeURIComponent(GH_BRANCH));
+            const commitSha = ref.object.sha;
+            const commit = await ghJson(repoBase + '/git/commits/' + commitSha);
+            const tree = await ghJson(repoBase + '/git/trees', {
+                method: 'POST',
+                body: {
+                    base_tree: commit.tree.sha,
+                    tree: [{ path: filePath, mode: '100644', type: 'blob', sha: blob.sha }]
+                }
+            });
+            const newCommit = await ghJson(repoBase + '/git/commits', {
+                method: 'POST',
+                body: { message: message || ('更新 ' + filePath), tree: tree.sha, parents: [commitSha] }
+            });
+            await ghJson(repoBase + '/git/refs/heads/' + encodeURIComponent(GH_BRANCH), {
+                method: 'PATCH',
+                body: { sha: newCommit.sha, force: false }
+            });
+            return;
+        } catch (err) {
+            if (attempt === 3) throw err;
+            await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+        }
+    }
+}
+
+async function writeRemote(rel, content, message) {
+    await writeRemoteBuffer(rel, Buffer.from(String(content), 'utf8'), message);
+}
+
+// 删除（不存在则忽略）
+async function deleteRemote(rel) {
+    const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
+    const enc = ghUrlPath(rel);
+    let info;
     try {
-        const buf = await client.get(remotePath(relPath));
-        return buf.toString('utf8');
+        info = await ghJson(repoBase + '/contents/' + enc + '?ref=' + encodeURIComponent(GH_BRANCH));
     } catch (err) {
-        if (isNotFound(err)) return null;
+        if (err.status === 404) return;
+        throw err;
+    }
+    try {
+        await ghJson(repoBase + '/contents/' + enc, {
+            method: 'DELETE',
+            body: { message: '删除 ' + (GH_PREFIX + rel), sha: info.sha, branch: GH_BRANCH }
+        });
+    } catch (err) {
+        if (err.status === 404) return;
         throw err;
     }
 }
 
-async function writeRemote(relPath, content) {
-    const client = await getSftp();
-    await client.put(Buffer.from(content, 'utf8'), remotePath(relPath));
-}
-
-async function deleteRemote(relPath) {
-    const client = await getSftp();
+// 列出目录下文件名（不存在返回 []）
+async function listRemote(relDir) {
+    const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
+    let data;
     try {
-        await client.delete(remotePath(relPath));
+        data = await ghJson(repoBase + '/contents/' + ghUrlPath(relDir) + '?ref=' + encodeURIComponent(GH_BRANCH));
     } catch (err) {
-        if (!isNotFound(err)) throw err;
+        if (err.status === 404) return [];
+        throw err;
     }
-}
-
-async function listRemote(relPath) {
-    const client = await getSftp();
-    const list = await client.list(remotePath(relPath));
-    return list.filter(i => i.type === '-').map(i => i.name);
+    if (!Array.isArray(data)) return [];
+    return data.filter(i => i.type === 'file').map(i => i.name);
 }
 
 // ============================================================
@@ -277,7 +341,7 @@ async function initStorage(retries = 3) {
             }
             const config = await getConfig();
             await saveConfig(config);
-            console.log(`✅ 树莓派存储初始化完成（${CONFIG.SSH_HOST}:${CONFIG.SSH_PORT} → ${CONFIG.SSH_BASE_DIR}）`);
+            console.log(`✅ GitHub 存储初始化完成（${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH}）`);
             return;
         } catch (err) {
             console.error(`❌ 初始化尝试 ${i + 1}/${retries} 失败:`, err.message);
@@ -298,7 +362,7 @@ app.use(bodyParser.json({ limit: '10mb' }));
 // 会话（Cookie 持久化）
 app.set('trust proxy', 1);
 app.use(session({
-    secret: 'myblog-pi-secret-key',
+    secret: CONFIG.SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -311,6 +375,11 @@ app.use(session({
 
 // 静态文件
 app.use(express.static(path.join(__dirname, 'public')));
+
+// 反馈平台页面
+app.get('/feedback', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'feedback.html'));
+});
 
 // ---------- 图片上传 ----------
 const storage = multer.memoryStorage();
@@ -331,8 +400,7 @@ app.post('/api/upload', isAdmin, upload.single('image'), async (req, res) => {
         if (!req.file) return res.status(400).json({ error: '未上传文件' });
         const ext = (path.extname(req.file.originalname) || '.png').toLowerCase();
         const name = Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ext;
-        const client = await getSftp();
-        await client.put(req.file.buffer, remotePath('uploads/' + name));
+        await writeRemoteBuffer('uploads/' + name, req.file.buffer, '上传图片: ' + name);
         res.json({ success: true, url: '/uploads/' + name });
     } catch (err) {
         console.error('上传错误:', err.message);
@@ -345,8 +413,8 @@ app.get('/uploads/:name', async (req, res) => {
     try {
         const name = path.basename(req.params.name);
         if (!/^[a-zA-Z0-9._-]+$/.test(name)) return res.status(400).json({ error: '非法文件名' });
-        const client = await getSftp();
-        const buf = await client.get(remotePath('uploads/' + name));
+        const buf = await readRemoteBuffer('uploads/' + name);
+        if (!buf) return res.status(404).json({ error: '图片不存在' });
         const ext = path.extname(name).toLowerCase();
         const mime = {
             '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -405,7 +473,7 @@ async function isSuperAdmin(req, res, next) {
 
 // ---------- 健康检查 ----------
 app.get('/api/health', (req, res) => {
-    res.json({ ok: true, storage: 'ssh', host: CONFIG.SSH_HOST, port: CONFIG.SSH_PORT, base: CONFIG.SSH_BASE_DIR });
+    res.json({ ok: true, storage: 'github', repo: CONFIG.GITHUB_REPO, branch: CONFIG.GITHUB_BRANCH });
 });
 
 // ---------- 认证 ----------
@@ -861,8 +929,195 @@ app.get('/p/:id', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+
+// ============================================================
+//  反馈平台 API（数据存于数据仓库 feedback.json）
+// ============================================================
+const FB_PATH = 'feedback.json';
+const FB_CAT_CODES = ['AVE', 'BVE', 'CVE', 'DVE', 'EVE', 'FVE', 'GVE'];
+const FB_CAT_NAMES = {
+    AVE: '想法', BVE: '严重问题', CVE: '非严重问题', DVE: '重大安全事故',
+    EVE: '后端安全事故', FVE: '前端安全事故', GVE: '上游问题'
+};
+const FB_STATUSES = ['待审核', '已确认', '处理中', '已修复', '已关闭', '无法复现', '重复反馈', '不予处理'];
+const FB_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+
+let fbChain = Promise.resolve();
+function readFeedbackData() {
+    return readRemote(FB_PATH).then(raw => {
+        let data = { reports: [], comments: [] };
+        if (raw) {
+            try {
+                const parsed = JSON.parse(raw);
+                data = { reports: parsed.reports || [], comments: parsed.comments || [] };
+            } catch (e) { data = { reports: [], comments: [] }; }
+        }
+        return data;
+    });
+}
+function mutateFeedback(fn) {
+    const run = fbChain.then(async () => {
+        const data = await readFeedbackData();
+        const result = fn(data);
+        data.updatedAt = new Date().toISOString();
+        await writeRemote(FB_PATH, JSON.stringify(data, null, 2), '反馈平台数据更新');
+        return result;
+    });
+    fbChain = run.catch(() => {});
+    return run;
+}
+function fbStr(v, max) {
+    const s = typeof v === 'string' ? v.trim() : (v === undefined || v === null ? '' : String(v).trim());
+    return max && s.length > max ? s.slice(0, max) : s;
+}
+function fbNextSeq(reports, code) {
+    const d = new Date();
+    const prefix = code + String(d.getFullYear()).slice(2) + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    let n = 1;
+    for (const r of reports) {
+        const id = String(r['编号'] || '');
+        if (id.indexOf(prefix) === 0) {
+            const rest = id.slice(prefix.length);
+            if (/^-\d+$/.test(rest)) {
+                const k = parseInt(rest.slice(1), 10);
+                if (k >= n) n = k + 1;
+            } else {
+                n = Math.max(n, 2);
+            }
+        }
+    }
+    return prefix + (n > 1 ? '-' + n : '');
+}
+function fbStats(data) {
+    let fixed = 0, votes = 0;
+    for (const r of data.reports) {
+        const st = r['状态'];
+        if (st === '已修复' || st === '已关闭') fixed++;
+        votes += Number(r['票数']) || 0;
+    }
+    return { total: data.reports.length, fixed, votes };
+}
+function fbCreate(data, body) {
+    const title = fbStr(body['标题'], 80);
+    const reporter = fbStr(body['报告人'], 30);
+    const desc = fbStr(body['详细描述'], 2000);
+    if (!title || !reporter || !desc) {
+        const err = new Error('标题、报告人和详细描述为必填项'); err.statusCode = 400; throw err;
+    }
+    const catRaw = fbStr(body['分类'], 40);
+    const code = (catRaw.match(/^[A-G]VE/) || ['AVE'])[0].slice(0, 3);
+    const category = FB_CAT_CODES.indexOf(code) >= 0 ? code + ' ' + FB_CAT_NAMES[code] : 'AVE 想法';
+    const prio = FB_PRIORITIES.indexOf(fbStr(body['优先级'])) >= 0 ? fbStr(body['优先级']) : 'P3';
+    const isSecurity = ['DVE', 'EVE', 'FVE', 'GVE'].indexOf(code) >= 0;
+    const isPublic = body['是否公开'] === undefined ? !isSecurity : Boolean(body['是否公开']);
+    const contact = fbStr(body['联系方式'], 120);
+    const report = {
+        _id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        '标题': title,
+        '编号': fbNextSeq(data.reports, code),
+        '分类': category,
+        '状态': '待审核',
+        '优先级': prio,
+        '报告人': reporter,
+        '详细描述': desc,
+        '复现步骤': fbStr(body['复现步骤'], 1000),
+        '期望结果': fbStr(body['期望结果'], 1000),
+        '环境信息': fbStr(body['环境信息'], 200),
+        '联系方式': /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? contact : '',
+        '是否公开': isPublic,
+        '票数': 0, '浏览量': 0, '收藏数': 0, '精华': false, '置顶': false,
+        '提交时间': new Date().toISOString()
+    };
+    data.reports.push(report);
+    return report;
+}
+function fbPatch(data, id, body) {
+    const report = data.reports.find(r => r._id === id);
+    if (!report) { const err = new Error('工单不存在'); err.statusCode = 404; throw err; }
+    if (body && body.set && typeof body.set === 'object') {
+        if ('状态' in body.set && FB_STATUSES.indexOf(body.set['状态']) >= 0) report['状态'] = body.set['状态'];
+        if ('优先级' in body.set && FB_PRIORITIES.indexOf(body.set['优先级']) >= 0) report['优先级'] = body.set['优先级'];
+        if ('精华' in body.set) report['精华'] = Boolean(body.set['精华']);
+        if ('置顶' in body.set) report['置顶'] = Boolean(body.set['置顶']);
+    }
+    if (body && body.inc && typeof body.inc === 'object') {
+        for (const key of ['票数', '浏览量', '收藏数']) {
+            if (!(key in body.inc)) continue;
+            const delta = Number(body.inc[key]);
+            if (!isFinite(delta) || Math.abs(delta) > 1000) continue;
+            report[key] = Math.max(0, (Number(report[key]) || 0) + Math.trunc(delta));
+        }
+    }
+    return report;
+}
+function fbAddComment(data, reportId, body, official) {
+    const report = data.reports.find(r => r._id === reportId);
+    if (!report) { const err = new Error('工单不存在'); err.statusCode = 404; throw err; }
+    const content = fbStr(body['内容'], 500);
+    if (!content) { const err = new Error('评论内容不能为空'); err.statusCode = 400; throw err; }
+    const comment = {
+        _id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        '工单编号': report['编号'],
+        '作者': fbStr(body['作者'], 30) || (official ? 'Nyanlight 管理员' : '匿名星友'),
+        '内容': content,
+        '是否官方': Boolean(official),
+        '提交时间': new Date().toISOString()
+    };
+    data.comments.push(comment);
+    return comment;
+}
+
+async function feedbackIsAdmin(req) {
+    if (!req.session || !req.session.username) return false;
+    try {
+        const user = await findUserByUsername(req.session.username);
+        return !!(user && (user.role === 'admin' || user.role === 'super_admin'));
+    } catch (e) { return false; }
+}
+
+app.get('/api/feedback/bootstrap', async (req, res) => {
+    try {
+        const data = await readFeedbackData();
+        res.json({ reports: data.reports, comments: data.comments, stats: fbStats(data) });
+    } catch (e) { res.status(500).json({ error: '加载反馈失败: ' + e.message }); }
+});
+
+app.get('/api/feedback/stats', async (req, res) => {
+    try {
+        const data = await readFeedbackData();
+        res.json(fbStats(data));
+    } catch (e) { res.status(500).json({ error: '加载统计失败: ' + e.message }); }
+});
+
+app.post('/api/feedback/reports', async (req, res) => {
+    try {
+        const report = await mutateFeedback(d => fbCreate(d, req.body || {}));
+        res.status(201).json({ report });
+    } catch (e) { res.status(e.statusCode || 500).json({ error: e.message }); }
+});
+
+app.patch('/api/feedback/reports/:id', async (req, res) => {
+    try {
+        const body = req.body || {};
+        if (body.set && Object.keys(body.set).length > 0) {
+            const admin = await feedbackIsAdmin(req);
+            if (!admin) return res.status(403).json({ error: '需要管理员登录才能审核工单' });
+        }
+        const report = await mutateFeedback(d => fbPatch(d, req.params.id, body));
+        res.json({ report });
+    } catch (e) { res.status(e.statusCode || 500).json({ error: e.message }); }
+});
+
+app.post('/api/feedback/reports/:id/comments', async (req, res) => {
+    try {
+        const official = await feedbackIsAdmin(req);
+        const comment = await mutateFeedback(d => fbAddComment(d, req.params.id, req.body || {}, official));
+        res.status(201).json({ comment });
+    } catch (e) { res.status(e.statusCode || 500).json({ error: e.message }); }
+});
+
 // ---------- 启动 ----------
 app.listen(PORT, () => {
     console.log(`博客服务已启动: http://localhost:${PORT}`);
-    console.log(`数据存储: SSH(${CONFIG.SSH_HOST}:${CONFIG.SSH_PORT}) → ${CONFIG.SSH_BASE_DIR}`);
+    console.log(`数据存储: GitHub(${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH})`);
 });
