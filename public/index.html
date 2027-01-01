@@ -802,9 +802,13 @@
 
 <script>
     // ============================================================
-    //  自动检测子路径
+    //  自动检测子路径（排除站内路由段：/p/文章、/api、/feedback 等）
     // ============================================================
-    const BASE_PATH = window.location.pathname.match(/^\/[^\/]+/)?.[0] || '';
+    const RESERVED_SEGMENTS = ['p', 'api', 'feedback'];
+    const FIRST_SEGMENT = (window.location.pathname.match(/^\/([^\/]+)/) || [])[1] || '';
+    const BASE_PATH = (FIRST_SEGMENT && FIRST_SEGMENT.indexOf('.') === -1 && RESERVED_SEGMENTS.indexOf(FIRST_SEGMENT) === -1)
+        ? '/' + FIRST_SEGMENT
+        : '';
     const API_BASE = BASE_PATH + '/api';
 
     // ============================================================
@@ -1048,7 +1052,7 @@
             const r = await apiFetch(`/posts/${id}/ladder`);
             const ladder = (r && r.ladder) ? r.ladder : id;
             if (window.history && window.history.pushState) {
-                window.history.pushState({ post: ladder }, '', '/p/' + ladder);
+                window.history.pushState({ post: ladder }, '', BASE_PATH + '/p/' + ladder);
             }
             await viewPost(ladder);
         } catch (err) {
@@ -1162,7 +1166,7 @@
     function switchView(view) {
         currentView = view;
         if (view === 'home' && window.history && window.history.pushState) {
-            try { if (/^\/p\//.test(location.pathname)) window.history.pushState({}, '', '/'); } catch (e) {}
+            try { if (/\/p\//.test(location.pathname)) window.history.pushState({}, '', BASE_PATH + '/'); } catch (e) {}
         }
         document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
         if (view === 'home') {
