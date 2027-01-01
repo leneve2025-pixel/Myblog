@@ -308,6 +308,32 @@ async function getPostContent(postId) {
     return parsed;
 }
 
+// ---------- 梯子路径：文章文件 MD5 最后 5 位 ----------
+// 说明：阅读数 / 评论会随访问变化，计算时剔除这类动态字段，保证同一篇文章的梯子路径稳定
+function postLadder(post) {
+    const stable = {
+        id: post.id || '',
+        title: post.title || '',
+        content: post.content || '',
+        cover: post.cover || '',
+        createdAt: post.createdAt || 0,
+        author: post.author || ''
+    };
+    return crypto.createHash('md5').update(JSON.stringify(stable), 'utf8').digest('hex').slice(-5);
+}
+
+async function findPostIdByLadder(code) {
+    if (!/^[0-9a-f]{5}$/.test(String(code || ''))) return null;
+    const index = await getIndex();
+    for (const p of (index.posts || [])) {
+        try {
+            const post = await getPostContent(p.id);
+            if (post && postLadder(post) === code) return p.id;
+        } catch (e) { /* 跳过异常文章 */ }
+    }
+    return null;
+}
+
 async function savePostContent(postId, postData) {
     await writeRemote(`${POSTS_DIR}/${postId}.json`, JSON.stringify(postData, null, 2));
     setPostCache(postId, postData);
@@ -765,18 +791,38 @@ app.get('/api/posts', async (req, res) => {
     }
 });
 
-app.get('/api/posts/:id', async (req, res) => {
+// 梯子路径：返回文章文件 MD5 的后 5 位
+app.get('/api/posts/:id/ladder', async (req, res) => {
     try {
         const post = await getPostContent(req.params.id);
         if (!post) return res.status(404).json({ error: '文章不存在' });
+        const ladder = postLadder(post);
+        res.json({ id: post.id || req.params.id, ladder, path: '/p/' + ladder });
+    } catch (err) {
+        console.error('获取梯子路径错误:', err.message);
+        res.status(500).json({ error: '获取梯子路径失败' });
+    }
+});
+
+app.get('/api/posts/:id', async (req, res) => {
+    try {
+        let key = req.params.id;
+        let post = await getPostContent(key);
+        // 支持用梯子路径（MD5 后 5 位）访问文章
+        if (!post && /^[0-9a-f]{5}$/.test(key)) {
+            const realId = await findPostIdByLadder(key);
+            if (realId) { key = realId; post = await getPostContent(realId); }
+        }
+        if (!post) return res.status(404).json({ error: '文章不存在' });
+        if (!post.id) post.id = key;
         const usersData = await getUsers();
         const user = usersData.users.find(u => u.username === post.author);
         post.authorDisplay = user ? (user.displayName || user.username) : (post.author || '未知');
         post.authorAvatar = user ? (user.avatar || '') : '';
         post.views = (post.views || 0) + 1;
         // 阅读数异步落库：不阻塞文章打开
-        savePostContent(req.params.id, post).catch(e => console.error('更新阅读数失败:', e.message));
-        res.json({ post });
+        savePostContent(key, post).catch(e => console.error('更新阅读数失败:', e.message));
+        res.json({ post, ladder: postLadder(post) });
     } catch (err) {
         console.error('获取文章详情错误:', err.message);
         res.status(500).json({ error: '获取文章失败: ' + err.message });
@@ -813,7 +859,7 @@ app.post('/api/posts', isAdmin, async (req, res) => {
         newPost.authorDisplay = user ? (user.displayName || user.username) : req.user.username;
         newPost.authorAvatar = user ? (user.avatar || '') : '';
 
-        const fullUrl = `${req.protocol}://${req.get('host')}/p/${id}`;
+        const fullUrl = `${req.protocol}://${req.get('host')}/p/${postLadder(newPost)}`;
         res.json({ post: newPost, url: fullUrl });
     } catch (err) {
         console.error('发布文章错误:', err);

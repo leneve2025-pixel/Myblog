@@ -1024,7 +1024,7 @@
         count.textContent = `共 ${posts.length} 篇`;
         const sorted = [...posts].sort((a, b) => b.createdAt - a.createdAt);
         list.innerHTML = sorted.map(p => `
-            <div class="blog-card" onclick="viewPost('${p.id}')">
+            <div class="blog-card" onclick="openPostByLadder('${p.id}')">
                 <h3>
                     ${p.authorAvatar ? `<img class="author-avatar" src="${escapeHtml(resolveAsset(p.authorAvatar))}" alt="头像" />` : ''}
                     ${escapeHtml(p.title)}
@@ -1038,6 +1038,23 @@
                 <div class="summary">${escapeHtml((p.content || '').replace(/[#*_>\`]/g, '').slice(0, 120))}${p.content && p.content.length > 120 ? '…' : ''}</div>
             </div>
         `).join('');
+    }
+
+    // ============================================================
+    //  梯子路径：点击文章先向服务器取文章文件 MD5 的后 5 位，再用 /p/<5位> 访问
+    // ============================================================
+    async function openPostByLadder(id) {
+        try {
+            const r = await apiFetch(`/posts/${id}/ladder`);
+            const ladder = (r && r.ladder) ? r.ladder : id;
+            if (window.history && window.history.pushState) {
+                window.history.pushState({ post: ladder }, '', '/p/' + ladder);
+            }
+            await viewPost(ladder);
+        } catch (err) {
+            showToast('获取梯子路径失败，直接打开文章', 'error');
+            await viewPost(id);
+        }
     }
 
     // ============================================================
@@ -1063,7 +1080,7 @@
                 <div class="detail-content">${renderContent(post.content)}</div>
             `;
             renderComments(post);
-            window._currentPostId = id;
+            window._currentPostId = post.id || id;
         } catch (err) {
             const dc = document.getElementById('detail-content');
             if (dc) dc.innerHTML = `<div class="empty-tip" style="color:var(--error);">加载失败：${escapeHtml(err.message)}</div>`;
@@ -1144,6 +1161,9 @@
     // ============================================================
     function switchView(view) {
         currentView = view;
+        if (view === 'home' && window.history && window.history.pushState) {
+            try { if (/^\/p\//.test(location.pathname)) window.history.pushState({}, '', '/'); } catch (e) {}
+        }
         document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
         if (view === 'home') {
             document.getElementById('view-home').classList.add('active');
@@ -1728,13 +1748,14 @@
             }
 
             const path = window.location.pathname;
-            const match = path.match(/\/p\/([a-f0-9]+)/);
+            const match = path.match(/\/p\/([a-f0-9]+)/i);
             if (match) {
-                const postId = match[1];
+                const postKey = match[1];
                 switchView('detail');
-                await viewPost(postId);
-                if (window.history && window.history.pushState) {
-                    const cleanUrl = window.location.origin + window.location.pathname.replace(/\/p\/[a-f0-9]+/, '');
+                await viewPost(postKey);
+                // 梯子路径（5 位）保留在地址栏中，旧的长 id 路径则清理掉
+                if (postKey.length !== 5 && window.history && window.history.pushState) {
+                    const cleanUrl = window.location.origin + window.location.pathname.replace(/\/p\/[a-f0-9]+/i, '');
                     window.history.pushState({}, '', cleanUrl);
                 }
                 hideLoading();
@@ -1756,6 +1777,7 @@
     //  暴露全局
     // ============================================================
     window.viewPost = viewPost;
+    window.openPostByLadder = openPostByLadder;
     window.goHome = goHome;
     window.handleLogin = handleLogin;
     window.handleLogout = handleLogout;

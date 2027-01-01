@@ -38,6 +38,14 @@ npm start                  # http://localhost:3000
 3. Environment 添加 `GITHUB_TOKEN`（数据仓库 `Myblogdata` 的 Contents 读写权限）
 4. `render.yaml` 已内置 `GITHUB_REPO=leneve2025-pixel/Myblogdata`、`GITHUB_BRANCH=main`
 
+## 文章梯子路径
+
+点击文章卡片时，前端先向服务端请求 `GET /api/posts/:id/ladder`，服务端计算文章文件（剔除阅读数、评论等动态字段）的 **MD5 后 5 位** 并返回，前端再用 `/p/<后5位>` 作为「梯子路径」打开文章：
+
+- 地址栏显示形如 `/p/3fa9c`，可直接分享，服务端会把 5 位梯子码解析回对应文章
+- 旧的 `/p/<文章id>` 链接仍然可用
+- 阅读数与评论不会改变梯子码；修改文章标题或正文后梯子码会随之变化
+
 ## 反馈平台
 
 反馈已迁移到独立的 **XPAX 反馈站**：https://xpax.onrender.com （独立仓库 `leneve2025-pixel/nyanlight-feedback`）。
