@@ -1155,6 +1155,10 @@ app.delete('/api/posts/:postId/comments/:commentId', isAdmin, async (req, res) =
 });
 
 // ---------- 文章页 ----------
+app.get('/delete', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
 app.get('/p/:id', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });

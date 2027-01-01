@@ -463,6 +463,12 @@
         .login-btn { width: 100%; }
         .detail-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
         .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
+        .draft-mask { display: none; position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 18px; }
+        .draft-mask.show { display: flex; }
+        .draft-card { width: min(480px, 100%); background: var(--surface-solid, #1B1B1D); border: 1px solid var(--border, #333); border-radius: 22px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+        .draft-card h4 { margin: 0 0 8px; font-size: 17px; }
+        .draft-card .draft-meta { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 10px; word-break: break-all; }
+        .draft-card .draft-preview { font-size: 13.5px; color: var(--text-primary); background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px 14px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
         .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
@@ -647,6 +653,7 @@
             <a data-view="home" class="active" id="nav-home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg> 首页</a>
             <a data-view="publish"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg> 发布</a>
             <a data-view="admin"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 管理</a>
+            <a data-view="post-delete" id="nav-delete" style="display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg> 删除文章</a>
             <a href="https://xpax.onrender.com" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> 反馈</a>
         </nav>
     </header>
@@ -839,13 +846,26 @@
     <a href="https://xpax.onrender.com" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> XPAX 反馈站 · 问题与建议</a>
 </footer>
 
+<div class="draft-mask" id="draft-modal">
+    <div class="draft-card" role="dialog" aria-modal="true" aria-labelledby="draft-modal-title">
+        <h4 id="draft-modal-title">发现未发布的草稿</h4>
+        <p class="draft-meta" id="draft-meta"></p>
+        <div class="draft-preview" id="draft-preview"></div>
+        <div class="row" style="justify-content:flex-end; gap:10px; margin-top:16px; flex-wrap:wrap;">
+            <button class="btn btn-danger-ghost" onclick="deleteDraft()">删除草稿</button>
+            <button class="btn btn-outline" onclick="closeDraftPrompt()">暂不使用</button>
+            <button class="btn" onclick="useDraft()">使用草稿</button>
+        </div>
+    </div>
+</div>
+
 <div class="toast-container" id="toast-container"></div>
 
 <script>
     // ============================================================
     //  自动检测子路径（排除站内路由段：/p/文章、/api、/feedback 等）
     // ============================================================
-    const RESERVED_SEGMENTS = ['p', 'api', 'feedback'];
+    const RESERVED_SEGMENTS = ['p', 'api', 'feedback', 'delete'];
     const FIRST_SEGMENT = (window.location.pathname.match(/^\/([^\/]+)/) || [])[1] || '';
     const BASE_PATH = (FIRST_SEGMENT && FIRST_SEGMENT.indexOf('.') === -1 && RESERVED_SEGMENTS.indexOf(FIRST_SEGMENT) === -1)
         ? '/' + FIRST_SEGMENT
@@ -997,52 +1017,113 @@
     }
 
     // ============================================================
-    //  草稿管理
+    //  草稿管理（本地 localStorage，刷新 / 退出自动保存；下次进入可选择删除或使用）
     // ============================================================
-    function loadDraft() {
+    let draftTimer = null;
+    let draftPromptSig = '';
+
+    function readDraft() {
         try {
-            const draft = localStorage.getItem('blog_draft');
-            if (draft) {
-                const data = JSON.parse(draft);
-                const titleInput = document.getElementById('pub-title');
-                const contentInput = document.getElementById('pub-content');
-                const coverInput = document.getElementById('pub-cover-url');
-                if (titleInput) titleInput.value = data.title || '';
-                if (contentInput) contentInput.value = data.content || '';
-                if (coverInput) coverInput.value = data.cover || '';
-                if (data.cover) {
-                    const preview = document.getElementById('cover-preview');
-                    if (preview) {
-                        preview.src = resolveAsset(data.cover);
-                        preview.style.display = 'block';
-                    }
-                }
-                if (data.title || data.content) {
-                    showToast('已恢复未发布的草稿', 'info');
-                }
+            const raw = localStorage.getItem('blog_draft');
+            if (!raw) return null;
+            const d = JSON.parse(raw);
+            if (!d || (!d.title && !d.content && !d.cover)) return null;
+            return d;
+        } catch (e) { return null; }
+    }
+
+    function saveDraftNow() {
+        try {
+            const title = document.getElementById('pub-title')?.value || '';
+            const content = document.getElementById('pub-content')?.value || '';
+            const cover = document.getElementById('pub-cover-url')?.value || '';
+            if (title.trim() || content.trim() || cover.trim()) {
+                localStorage.setItem('blog_draft', JSON.stringify({ title, content, cover, savedAt: Date.now() }));
+            } else {
+                localStorage.removeItem('blog_draft');
             }
         } catch (e) {}
     }
 
-    let draftTimer = null;
     function saveDraft() {
         clearTimeout(draftTimer);
-        draftTimer = setTimeout(() => {
-            try {
-                const title = document.getElementById('pub-title')?.value?.trim() || '';
-                const content = document.getElementById('pub-content')?.value?.trim() || '';
-                const cover = document.getElementById('pub-cover-url')?.value?.trim() || '';
-                if (title || content || cover) {
-                    localStorage.setItem('blog_draft', JSON.stringify({ title, content, cover }));
-                } else {
-                    localStorage.removeItem('blog_draft');
-                }
-            } catch (e) {}
-        }, 3000);
+        draftTimer = setTimeout(saveDraftNow, 250);
     }
 
     function clearDraft() {
-        localStorage.removeItem('blog_draft');
+        try { localStorage.removeItem('blog_draft'); } catch (e) {}
+    }
+
+    // 刷新 / 关闭页面 / 切到后台时立刻落盘，避免 250ms 防抖窗口内丢内容
+    window.addEventListener('beforeunload', saveDraftNow);
+    window.addEventListener('pagehide', saveDraftNow);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveDraftNow();
+    });
+
+    function maybePromptDraft() {
+        const modal = document.getElementById('draft-modal');
+        if (!modal) return;
+        const d = readDraft();
+        if (!d) { modal.classList.remove('show'); return; }
+        const titleEl = document.getElementById('pub-title');
+        const contentEl = document.getElementById('pub-content');
+        const coverEl = document.getElementById('pub-cover-url');
+        const sameTitle = (titleEl?.value || '') === (d.title || '');
+        const sameContent = (contentEl?.value || '') === (d.content || '');
+        const sameCover = (coverEl?.value || '') === (d.cover || '');
+        if (sameTitle && sameContent && sameCover) { modal.classList.remove('show'); return; }
+        const sig = String(d.savedAt || 0) + '|' + (d.title || '') + '|' + (d.content || '').length;
+        if (draftPromptSig === sig) return;
+        draftPromptSig = sig;
+        const meta = document.getElementById('draft-meta');
+        if (meta) {
+            const when = d.savedAt ? formatDate(d.savedAt) : '';
+            meta.textContent = (when ? '保存于 ' + when + ' · ' : '') + '标题：' + (d.title ? d.title.slice(0, 40) : '（无标题）') + ' · 正文 ' + (d.content || '').length + ' 字';
+        }
+        const preview = document.getElementById('draft-preview');
+        if (preview) {
+            const text = (d.content || '').trim();
+            preview.textContent = text ? (text.slice(0, 200) + (text.length > 200 ? '…' : '')) : '（无正文）';
+        }
+        modal.classList.add('show');
+    }
+
+    function useDraft() {
+        const d = readDraft();
+        if (!d) { closeDraftPrompt(); return; }
+        const titleEl = document.getElementById('pub-title');
+        const contentEl = document.getElementById('pub-content');
+        const coverEl = document.getElementById('pub-cover-url');
+        if (titleEl) titleEl.value = d.title || '';
+        if (contentEl) contentEl.value = d.content || '';
+        if (coverEl) coverEl.value = d.cover || '';
+        const preview = document.getElementById('cover-preview');
+        if (preview) {
+            if (d.cover) { preview.src = resolveAsset(d.cover); preview.style.display = 'block'; }
+            else { preview.style.display = 'none'; preview.removeAttribute('src'); }
+        }
+        closeDraftPrompt();
+        showToast('已使用草稿，可继续编辑', 'success');
+    }
+
+    function deleteDraft() {
+        clearDraft();
+        const titleEl = document.getElementById('pub-title');
+        const contentEl = document.getElementById('pub-content');
+        const coverEl = document.getElementById('pub-cover-url');
+        if (titleEl) titleEl.value = '';
+        if (contentEl) contentEl.value = '';
+        if (coverEl) coverEl.value = '';
+        const preview = document.getElementById('cover-preview');
+        if (preview) { preview.style.display = 'none'; preview.removeAttribute('src'); }
+        closeDraftPrompt();
+        showToast('已删除草稿', 'info');
+    }
+
+    function closeDraftPrompt() {
+        const m = document.getElementById('draft-modal');
+        if (m) m.classList.remove('show');
     }
 
     // ============================================================
@@ -1211,7 +1292,13 @@
     function switchView(view) {
         currentView = view;
         if (view === 'home' && window.history && window.history.pushState) {
-            try { if (/\/p\//.test(location.pathname)) window.history.pushState({}, '', BASE_PATH + '/'); } catch (e) {}
+            try {
+                if (/\/p\//.test(location.pathname) || /\/delete\/?$/.test(location.pathname)) {
+                    window.history.pushState({}, '', BASE_PATH + '/');
+                }
+            } catch (e) {}
+        } else if (view !== 'post-delete' && window.history && window.history.pushState) {
+            try { if (/\/delete\/?$/.test(location.pathname)) window.history.pushState({}, '', BASE_PATH + '/'); } catch (e) {}
         }
         document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
         if (view === 'home') {
@@ -1229,6 +1316,8 @@
             if (!currentUser) {
                 showToast('请先登录', 'error');
                 switchView('admin');
+            } else {
+                maybePromptDraft();
             }
         } else if (view === 'admin') {
             document.getElementById('view-admin').classList.add('active');
@@ -1239,6 +1328,9 @@
                 showToast('请先登录', 'error');
                 switchView('admin');
             } else {
+                if (window.history && window.history.pushState && !/\/delete\/?$/.test(location.pathname)) {
+                    try { window.history.pushState({}, '', BASE_PATH + '/delete'); } catch (e) {}
+                }
                 loadDeletePostsPage();
             }
         }
@@ -1412,6 +1504,7 @@
             document.getElementById('pub-cover-url').value = '';
             document.getElementById('cover-preview').style.display = 'none';
             clearDraft();
+            draftPromptSig = '';
             if (currentView === 'home') loadPosts();
             switchView('home');
         } catch (err) {
@@ -1427,6 +1520,7 @@
             const data = await apiFetch('/auth/status');
             if (data.isAdmin && data.user) {
                 currentUser = data.user;
+                updateNavForUser();
                 document.getElementById('admin-login-box').style.display = 'none';
                 document.getElementById('admin-panel').style.display = 'block';
                 document.getElementById('admin-status').innerHTML = `${ic('check', 13)} 已登录 (${escapeHtml(currentUser.displayName || currentUser.username)})`;
@@ -1472,6 +1566,7 @@
                 if (currentUser.role === 'super_admin') loadUserList();
             } else {
                 currentUser = null;
+                updateNavForUser();
                 document.getElementById('admin-login-box').style.display = 'block';
                 document.getElementById('admin-panel').style.display = 'none';
                 document.getElementById('admin-status').innerHTML = `${ic('key', 13)} 请登录`;
@@ -1526,6 +1621,14 @@
             renderDeletePostsPage();
         } catch (err) {
             if (list) list.innerHTML = '<div class="empty-tip">加载失败：' + escapeHtml(err.message) + '</div>';
+        }
+    }
+
+    function updateNavForUser() {
+        const navDel = document.getElementById('nav-delete');
+        if (navDel) {
+            const ok = !!(currentUser && (currentUser.role === 'admin' || currentUser.role === 'super_admin'));
+            navDel.style.display = ok ? '' : 'none';
         }
     }
 
@@ -1950,17 +2053,21 @@
                 }
             }
 
-            loadDraft();
-
             posts = data.posts || [];
             window._bootstrapPostsReady = true;
             renderPostList();
 
             if (data.auth && data.auth.isAdmin && data.auth.user) {
                 currentUser = data.auth.user;
+                updateNavForUser();
             }
 
             const path = window.location.pathname;
+            if (/\/delete\/?$/i.test(path)) {
+                switchView(currentUser ? 'post-delete' : 'admin');
+                hideLoading();
+                return;
+            }
             const match = path.match(/\/p\/([a-f0-9]+)/i);
             if (match) {
                 const postKey = match[1];
@@ -2015,6 +2122,9 @@
     window.handlePublish = handlePublish;
     window.insertImage = insertImage;
     window.saveDraft = saveDraft;
+    window.useDraft = useDraft;
+    window.deleteDraft = deleteDraft;
+    window.closeDraftPrompt = closeDraftPrompt;
 </script>
 </body>
 </html>
