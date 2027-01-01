@@ -473,6 +473,7 @@
         .github-login-divider { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; margin: 16px 0 12px; }
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
+        .oauth-stack { display: flex; flex-direction: column; gap: 10px; }
         .login-error {
             color: var(--error);
             text-align: center;
@@ -714,22 +715,24 @@
             <p class="meta-hint" id="admin-status">请登录</p>
             <div id="admin-login-box">
                 <div class="login-card">
-                    <h4><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>管理员登录</h4>
-                    <p class="sub">登录后即可发布文章、管理评论</p>
+                    <h4><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>登录账号</h4>
+                    <p class="sub">登录后可评论、管理账号；管理员可发布文章、审核评论</p>
                     <label class="field-label">用户名</label>
                     <input class="field" type="text" id="login-username" placeholder="用户名" autocomplete="off" />
                     <label class="field-label">密码</label>
                     <input class="field" type="password" id="login-password" placeholder="密码" autocomplete="new-password" />
                     <button class="btn login-btn" onclick="handleLogin()">登录</button>
                     <div class="login-error" id="login-error">用户名或密码错误</div>
-                    <div class="github-login-divider"><span>或</span></div>
-                    <a class="btn github-login-btn" id="github-login-btn" href="/api/auth/github/start">使用 GitHub 登录</a>
-                    <a class="btn github-login-btn" id="microsoft-login-btn" href="/api/auth/microsoft/start" style="margin-top:10px;">使用 Microsoft 登录</a>
+                    <div class="github-login-divider"><span>或使用第三方账号登录 / 注册</span></div>
+                    <div class="oauth-stack">
+                        <a class="btn github-login-btn" id="github-login-btn" href="/api/auth/github/start">使用 GitHub 登录</a>
+                        <a class="btn github-login-btn" id="microsoft-login-btn" href="/api/auth/microsoft/start">使用 Microsoft 登录</a>
+                    </div>
                     <p class="sub" style="margin:16px 0 0; text-align:center;">还没有账号？<a href="#" onclick="showRegisterForm();return false;" style="color:var(--primary);font-weight:600;">注册一个</a></p>
                 </div>
                 <div class="login-card" id="register-card" style="display:none;">
                     <h4><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>注册账号</h4>
-                    <p class="sub">不填邀请码注册为普通用户（可评论）；填写管理员邀请码即注册为管理员（可发布文章）</p>
+                    <p class="sub">不填邀请码注册为普通用户（可评论）；填写管理员邀请码即注册为管理员（可发布文章）。也可以用 GitHub / Microsoft 一键注册。</p>
                     <label class="field-label">管理员邀请码（选填）</label>
                     <input class="field" type="text" id="reg-invite" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false" maxlength="40" />
                     <label class="field-label">用户名（3-20 位字母 / 数字 / 下划线）</label>
@@ -742,6 +745,11 @@
                     <input class="field" type="password" id="reg-password2" placeholder="再次输入密码" autocomplete="new-password" maxlength="64" />
                     <button class="btn login-btn" onclick="handleRegister()">注册并登录</button>
                     <div class="login-error" id="register-error"></div>
+                    <div class="github-login-divider"><span>或使用第三方账号一键注册（自动创建普通用户账号）</span></div>
+                    <div class="oauth-stack">
+                        <a class="btn github-login-btn" id="github-register-btn" href="/api/auth/github/start">使用 GitHub 注册 / 登录</a>
+                        <a class="btn github-login-btn" id="microsoft-register-btn" href="/api/auth/microsoft/start">使用 Microsoft 注册 / 登录</a>
+                    </div>
                     <p class="sub" style="margin:16px 0 0; text-align:center;">已有账号？<a href="#" onclick="showLoginForm();return false;" style="color:var(--primary);font-weight:600;">返回登录</a></p>
                 </div>
             </div>
@@ -2272,19 +2280,23 @@
 
             if (data.githubAuth) {
                 githubAuthEnabled = Boolean(data.githubAuth.enabled);
-                const gbtn = document.getElementById('github-login-btn');
-                if (gbtn) {
-                    gbtn.style.display = githubAuthEnabled ? 'block' : 'none';
-                    gbtn.href = BASE_PATH + '/api/auth/github/start';
-                }
+                ['github-login-btn', 'github-register-btn'].forEach(function(id) {
+                    const b = document.getElementById(id);
+                    if (b) {
+                        b.style.display = githubAuthEnabled ? 'block' : 'none';
+                        b.href = BASE_PATH + '/api/auth/github/start';
+                    }
+                });
             }
             if (data.microsoftAuth) {
                 microsoftAuthEnabled = Boolean(data.microsoftAuth.enabled);
-                const mbtn = document.getElementById('microsoft-login-btn');
-                if (mbtn) {
-                    mbtn.style.display = microsoftAuthEnabled ? 'block' : 'none';
-                    mbtn.href = BASE_PATH + '/api/auth/microsoft/start';
-                }
+                ['microsoft-login-btn', 'microsoft-register-btn'].forEach(function(id) {
+                    const b = document.getElementById(id);
+                    if (b) {
+                        b.style.display = microsoftAuthEnabled ? 'block' : 'none';
+                        b.href = BASE_PATH + '/api/auth/microsoft/start';
+                    }
+                });
             }
 
             posts = data.posts || [];
