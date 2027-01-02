@@ -462,6 +462,36 @@ function getCookie(req, name) {
     try { return decodeURIComponent(pair.slice(name.length + 1)); } catch { return null; }
 }
 
+// ---------- 登录态持久 Cookie（重启/部署不掉登录） ----------
+function signAuthCookie(username) {
+    const payload = Buffer.from(JSON.stringify({ u: String(username), exp: Date.now() + 7 * 24 * 3600 * 1000 })).toString('base64url');
+    const sig = crypto.createHmac('sha256', String(CONFIG.SESSION_SECRET)).update(payload).digest('base64url');
+    return payload + '.' + sig;
+}
+function verifyAuthCookie(token) {
+    try {
+        if (!token || typeof token !== 'string') return '';
+        const idx = token.lastIndexOf('.');
+        if (idx <= 0) return '';
+        const payload = token.slice(0, idx);
+        const sig = token.slice(idx + 1);
+        const expect = crypto.createHmac('sha256', String(CONFIG.SESSION_SECRET)).update(payload).digest('base64url');
+        const a = Buffer.from(sig), b = Buffer.from(expect);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return '';
+        const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+        if (!data || !data.u || !data.exp || Date.now() > data.exp) return '';
+        return String(data.u);
+    } catch (e) { return ''; }
+}
+function setAuthCookie(res, username) {
+    const parts = ['myblog_auth=' + signAuthCookie(username), 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=' + (7 * 24 * 3600)];
+    if (process.env.RENDER || process.env.NODE_ENV === 'production') parts.push('Secure');
+    res.append('Set-Cookie', parts.join('; '));
+}
+function clearAuthCookie(res) {
+    res.append('Set-Cookie', 'myblog_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
 // ---------- 索引 ----------
 async function getIndex() {
     if (isCacheValid('index')) return cache.index;
@@ -634,6 +664,17 @@ app.use(session({
         maxAge: 7 * 24 * 60 * 60 * 1000
     }
 }));
+
+// 部署/重启后内存会话丢失：从签名 Cookie 恢复登录态
+app.use((req, res, next) => {
+    try {
+        if (req.session && !req.session.username) {
+            const u = verifyAuthCookie(getCookie(req, 'myblog_auth'));
+            if (u) req.session.username = u;
+        }
+    } catch (e) {}
+    next();
+});
 
 // 静态文件
 app.use(express.static(path.join(__dirname, 'public')));
@@ -1204,6 +1245,7 @@ app.post('/api/auth/login', async (req, res) => {
             return res.status(401).json({ error: '用户名或密码错误' });
         }
         req.session.username = username;
+        setAuthCookie(res, username);
         res.json({
             success: true,
             user: {
@@ -1263,6 +1305,7 @@ app.post('/api/auth/register', async (req, res) => {
         }
         await saveUsers(usersData);
         req.session.username = username;
+        setAuthCookie(res, username);
         await new Promise((resolve) => req.session.save(() => resolve()));
         res.json({ success: true, user: { username: user.username, role: user.role, displayName: user.displayName } });
     } catch (err) {
@@ -1272,6 +1315,7 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
+    clearAuthCookie(res);
     req.session.destroy();
     res.json({ success: true });
 });
@@ -1411,6 +1455,7 @@ app.get('/api/auth/github/callback', async (req, res) => {
         }
         await saveUsers(usersData);
         req.session.username = user.username;
+        setAuthCookie(res, user.username);
         await new Promise((resolve) => req.session.save(() => resolve()));
         res.redirect('/?github=ok');
     } catch (err) {
@@ -1559,6 +1604,7 @@ app.get('/api/auth/microsoft/callback', async (req, res) => {
         }
         await saveUsers(usersData);
         req.session.username = user.username;
+        setAuthCookie(res, user.username);
         await new Promise((resolve) => req.session.save(() => resolve()));
         res.redirect('/?microsoft=ok');
     } catch (err) {
