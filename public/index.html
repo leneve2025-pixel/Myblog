@@ -525,6 +525,8 @@
         .uprogress.indeterminate .up-bar { width: 35%; animation: up-slide 1.3s ease-in-out infinite; }
         @keyframes up-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
         .up-text { margin-top: 8px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+        .att-prog { height: 5px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 6px; width: 100%; }
+        .att-prog-bar { height: 100%; width: 0%; border-radius: 999px; background: var(--primary); transition: width .25s ease; }
         .attachments { margin: 6px 0 24px; display: flex; flex-direction: column; gap: 8px; }
         .attachments h4 { margin: 0 0 4px; font-size: 15px; }
         .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
@@ -1115,29 +1117,125 @@
     }
 
     let pendingFiles = [];
+    let uploadXhrs = {};
+    let attachPollTimer = null;
+
+    function genUploadId() {
+        const arr = new Uint8Array(8);
+        (window.crypto || window.msCrypto).getRandomValues(arr);
+        return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function attachChipHtml(f) {
+        if (f.status === 'uploading') {
+            const pct = Math.max(0, Math.min(100, f.progress || 0));
+            return `
+            <div class="attach-chip uploading" id="att-file-${f.id}">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.name || 'file')}</b><small id="att-txt-${f.id}">正在上传… ${pct}%（${fmtSize(f.size)}）</small><div class="att-prog"><div class="att-prog-bar" id="att-bar-${f.id}" style="width:${pct}%"></div></div></span>
+                <button class="attach-del" title="取消上传" onclick="removeAttachment('${f.id}')">×</button>
+            </div>`;
+        }
+        if (f.status === 'failed') {
+            return `
+            <div class="attach-chip uploading" style="color:var(--error);" id="att-file-${f.id}">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.name || 'file')}</b><small>${fmtSize(f.size)} · 上传失败/已取消</small></span>
+                <button class="attach-del" title="移除" onclick="removeAttachment('${f.id}')">×</button>
+            </div>`;
+        }
+        return `
+            <div class="attach-chip" id="att-file-${f.id}">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.name || 'file')}</b><small>${fmtSize(f.size)} · 原样保存（不压缩）${f.deduped ? ' · 内容相同，复用已有文件' : ''}</small></span>
+                <button class="attach-del" title="移除附件" onclick="removeAttachment('${f.id}')">×</button>
+            </div>`;
+    }
 
     function renderAttachList() {
         const box = document.getElementById('attach-list');
         if (!box) return;
-        box.innerHTML = pendingFiles.map(f => `
-            <div class="attach-chip">
-                <span class="attach-ic">📦</span>
-                <span class="attach-info"><b>${escapeHtml(f.name || 'file')}</b><small>${fmtSize(f.size)} · 原样保存（不压缩）</small></span>
-                <button class="attach-del" title="移除附件" onclick="removeAttachment('${f.id}')">×</button>
-            </div>`).join('');
+        box.innerHTML = pendingFiles.map(attachChipHtml).join('');
     }
 
-    function renderAttachments(files) {
-        if (!Array.isArray(files) || !files.length) return '';
-        return `<div class="attachments">
-            <h4>附件（原文件下载）</h4>
-            ${files.map(f => `
+    function attachReaderHtml(f) {
+        if (f.status === 'uploading') {
+            return `
+            <div class="attach-item" data-att-id="${escapeHtml(f.id)}" data-att-name="${escapeHtml(f.name || f.archiveName || 'file')}" data-att-size="${Number(f.size) || 0}">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.name || f.archiveName || 'file')}</b><small class="att-rtext">正在上传… ${fmtSize(f.size)}</small><div class="att-prog"><div class="att-prog-bar"></div></div></span>
+                <span class="attach-dl">上传中</span>
+            </div>`;
+        }
+        if (f.status === 'failed') {
+            return `
+            <div class="attach-item" style="color:var(--error);">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.name || f.archiveName || 'file')}</b><small>附件上传失败或已取消</small></span>
+            </div>`;
+        }
+        return `
             <a class="attach-item" href="${API_BASE}/files/${encodeURIComponent(f.id)}" download>
                 <span class="attach-ic">📦</span>
                 <span class="attach-info"><b>${escapeHtml(f.name || f.archiveName || 'file')}</b><small>${fmtSize(f.size)}${f.format === 'original' ? '' : ' · 旧版 7z 压缩包'}</small></span>
                 <span class="attach-dl">${f.storage === 'lanzou' ? '蓝奏云下载' : '下载'}</span>
-            </a>`).join('')}
+            </a>`;
+    }
+
+    function renderAttachments(files) {
+        if (!Array.isArray(files) || !files.length) return '';
+        return `<div class="attachments" id="post-attachments">
+            <h4>附件（原文件下载）</h4>
+            ${files.map(attachReaderHtml).join('')}
         </div>`;
+    }
+
+    // 读者端：轮询上传中附件的进度，完成后替换为下载链接
+    function stopAttachmentPolling() {
+        if (attachPollTimer) { clearInterval(attachPollTimer); attachPollTimer = null; }
+    }
+    function startAttachmentPolling() {
+        stopAttachmentPolling();
+        const tick = async () => {
+            const els = Array.from(document.querySelectorAll('#post-attachments [data-att-id]'));
+            if (!els.length) { stopAttachmentPolling(); return; }
+            const ids = els.map(el => el.getAttribute('data-att-id')).filter(Boolean);
+            try {
+                const res = await fetch(API_BASE + '/files/status?ids=' + encodeURIComponent(ids.join(',')), { credentials: 'same-origin' });
+                const data = await res.json();
+                const map = (data && data.files) || {};
+                els.forEach(el => {
+                    const id = el.getAttribute('data-att-id');
+                    const st = map[id] || { status: 'missing' };
+                    if (st.status === 'done') {
+                        const nm = st.name || el.getAttribute('data-att-name') || 'file';
+                        const sz = Number(st.size || el.getAttribute('data-att-size') || 0);
+                        const a = document.createElement('a');
+                        a.className = 'attach-item';
+                        a.href = st.url || (API_BASE + '/files/' + encodeURIComponent(id));
+                        a.setAttribute('download', '');
+                        a.innerHTML = '<span class="attach-ic">📦</span><span class="attach-info"><b>' + escapeHtml(nm) + '</b><small>' + fmtSize(sz) + '</small></span><span class="attach-dl">下载</span>';
+                        el.replaceWith(a);
+                    } else if (st.status === 'uploading') {
+                        const total = Number(st.size || 0);
+                        const loaded = Number(st.loaded || 0);
+                        const pct = total > 0 ? Math.max(1, Math.min(100, Math.round(loaded / total * 100))) : 0;
+                        const bar = el.querySelector('.att-prog-bar');
+                        const txt = el.querySelector('.att-rtext');
+                        if (bar) bar.style.width = pct + '%';
+                        if (txt) txt.textContent = '正在上传… ' + pct + '%（' + fmtSize(loaded) + ' / ' + fmtSize(total) + '）';
+                    } else if (st.status === 'failed' || st.status === 'missing') {
+                        const txt = el.querySelector('.att-rtext');
+                        const bar = el.querySelector('.att-prog-bar');
+                        if (bar) bar.style.width = '0%';
+                        if (txt) { txt.textContent = st.status === 'failed' ? '附件上传失败或已取消' : '附件不可用（上传未完成或已失效）'; txt.style.color = 'var(--error)'; }
+                        el.removeAttribute('data-att-id');
+                    }
+                });
+            } catch (e) { /* 忽略单次轮询失败 */ }
+        };
+        tick();
+        attachPollTimer = setInterval(tick, 1500);
     }
 
     function formatDate(ts) {
@@ -1434,6 +1532,7 @@
                 ${renderAttachments(post.files)}
             `;
             renderComments(post);
+            startAttachmentPolling();
             window._currentPostId = realId;
         } catch (err) {
             const dc = document.getElementById('detail-content');
@@ -1552,6 +1651,7 @@
             }
         }
         document.querySelectorAll('.nav-links a').forEach(a => a.classList.toggle('active', a.dataset.view === view));
+        if (view !== 'detail') stopAttachmentPolling();
         window.scrollTo(0, 0);
     }
 
@@ -1568,27 +1668,47 @@
     });
 
     // ============================================================
-    //  附件上传（原样保存、不压缩、不限大小；带上传进度条）
+    //  附件上传（原样保存、不压缩、不限大小；带进度条；上传期间即可发布文章）
     // ============================================================
     document.getElementById('file-upload').addEventListener('change', async function(e) {
         const f = this.files[0];
         if (!f) return;
-        const box = document.getElementById('attach-list');
+        this.value = '';
         const progEl = document.getElementById('upload-progress');
         const progBar = document.getElementById('upload-progress-bar');
         const progText = document.getElementById('upload-progress-text');
-        if (box) box.innerHTML = '<div class="attach-chip uploading">正在上传：' + escapeHtml(f.name) + '（' + fmtSize(f.size) + '）… 请勿关闭页面</div>';
-        let stageBase = '正在上传到服务器…';
+        const uploadId = genUploadId();
+        const placeholder = { id: uploadId, name: f.name, size: f.size, status: 'uploading', progress: 0 };
+        pendingFiles.push(placeholder);
+        renderAttachList();
+        let stageBase = '正在上传：' + f.name + '（' + fmtSize(f.size) + '）';
         let indeterminate = false;
         let curPct = 0;
+        let lastReportAt = 0;
+        let lastReportedPct = -1;
         const t0 = Date.now();
+        const reportProgress = (loaded, status) => {
+            try {
+                fetch(API_BASE + '/files/progress', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: uploadId, name: f.name, size: f.size, loaded: loaded, status: status || 'uploading' })
+                }).catch(() => {});
+            } catch (err) {}
+        };
         const paint = () => {
-            if (!progEl) return;
-            progEl.classList.add('show');
-            progEl.classList.toggle('indeterminate', indeterminate);
-            if (!indeterminate && progBar) progBar.style.width = Math.max(2, Math.min(100, curPct)) + '%';
             const sec = Math.floor((Date.now() - t0) / 1000);
+            if (progEl) {
+                progEl.classList.add('show');
+                progEl.classList.toggle('indeterminate', indeterminate);
+                if (!indeterminate && progBar) progBar.style.width = Math.max(2, Math.min(100, curPct)) + '%';
+            }
             if (progText) progText.textContent = stageBase + (sec >= 2 ? ' · 已用时 ' + sec + 's' : '');
+            const chipBar = document.getElementById('att-bar-' + uploadId);
+            const chipTxt = document.getElementById('att-txt-' + uploadId);
+            if (chipBar && !indeterminate) chipBar.style.width = Math.max(2, Math.min(100, curPct)) + '%';
+            if (chipTxt) chipTxt.textContent = indeterminate ? ('正在保存到存储…（' + fmtSize(f.size) + '）') : ('正在上传… ' + curPct + '%（' + fmtSize(f.size) + '）');
+            placeholder.progress = curPct;
         };
         const timer = setInterval(paint, 500);
         const stopProgress = () => {
@@ -1599,15 +1719,22 @@
         paint();
         try {
             const fd = new FormData();
+            fd.append('clientId', uploadId);
             fd.append('file', f);
             const data = await new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
+                uploadXhrs[uploadId] = xhr;
                 xhr.open('POST', API_BASE + '/files', true);
                 xhr.withCredentials = true;
                 xhr.upload.onprogress = (ev) => {
                     if (ev.lengthComputable && ev.total > 0) {
                         curPct = Math.round(ev.loaded / ev.total * 100);
-                        stageBase = '正在上传到服务器… ' + curPct + '%（' + fmtSize(ev.loaded) + ' / ' + fmtSize(ev.total) + '）';
+                        stageBase = '正在上传：' + f.name + '（' + fmtSize(f.size) + '）' + curPct + '%';
+                        const now = Date.now();
+                        if (curPct !== lastReportedPct && (now - lastReportAt > 800 || curPct >= 100)) {
+                            lastReportAt = now; lastReportedPct = curPct;
+                            reportProgress(ev.loaded, 'uploading');
+                        }
                         paint();
                     }
                 };
@@ -1615,28 +1742,36 @@
                     indeterminate = true;
                     curPct = 100;
                     stageBase = '文件已送达服务器，正在保存到存储：' + f.name + '（' + fmtSize(f.size) + '）… 大文件耗时较长，请耐心等待';
+                    reportProgress(f.size, 'uploading');
                     paint();
                 };
                 xhr.onload = () => {
+                    delete uploadXhrs[uploadId];
                     let d = null;
                     try { d = JSON.parse(xhr.responseText); } catch (err) {}
                     if (xhr.status >= 200 && xhr.status < 300 && d && d.success) resolve(d);
                     else reject(new Error((d && d.error) || ('上传失败（HTTP ' + xhr.status + '）')));
                 };
-                xhr.onerror = () => reject(new Error('网络错误，上传中断'));
-                xhr.ontimeout = () => reject(new Error('上传超时'));
+                xhr.onerror = () => { delete uploadXhrs[uploadId]; reportProgress(0, 'failed'); reject(new Error('网络错误，上传中断')); };
+                xhr.onabort = () => { delete uploadXhrs[uploadId]; reportProgress(0, 'failed'); reject(new Error('已取消上传')); };
+                xhr.ontimeout = () => { delete uploadXhrs[uploadId]; reportProgress(0, 'failed'); reject(new Error('上传超时')); };
                 xhr.send(fd);
             });
             stopProgress();
-            pendingFiles.push(data.file);
+            const real = Object.assign({}, data.file, { deduped: Boolean(data.deduped), status: 'done' });
+            const idx = pendingFiles.findIndex(x => x.id === uploadId);
+            if (idx >= 0) pendingFiles[idx] = real; // 已发布过的话这里找不到占位项，就不再改动新文章的附件列表
             renderAttachList();
-            showToast('已上传：' + (data.file.name || '附件') + '（' + fmtSize(data.file.size) + '）', 'success');
+            showToast(data.deduped
+                ? '文件内容相同，已复用已有附件：' + (data.file.name || '附件')
+                : '已上传：' + (data.file.name || '附件') + '（' + fmtSize(data.file.size) + '）', 'success');
         } catch (err) {
             stopProgress();
+            const idx = pendingFiles.findIndex(x => x.id === uploadId);
+            if (idx >= 0) { pendingFiles[idx].status = 'failed'; pendingFiles[idx].progress = 0; pendingFiles[idx].id = uploadId; }
             renderAttachList();
             showToast('上传失败: ' + (err && err.message || err), 'error');
         }
-        this.value = '';
     });
 
     // ============================================================
@@ -1774,7 +1909,7 @@
         try {
             const data = await apiFetch('/posts', {
                 method: 'POST',
-                body: JSON.stringify({ title, content, cover, files: pendingFiles.map(f => f.id) })
+                body: JSON.stringify({ title, content, cover, files: pendingFiles.map(f => ({ id: f.id, name: f.name, size: f.size, status: f.status || 'done' })) })
             });
 
             if (data.url) {
@@ -2565,7 +2700,12 @@
     window.deleteComment = deleteComment;
     window.switchView = switchView;
     window.handlePublish = handlePublish;
-    window.removeAttachment = function (id) { pendingFiles = pendingFiles.filter(f => f.id !== id); renderAttachList(); };
+    window.removeAttachment = function (id) {
+        const xhr = uploadXhrs[id];
+        if (xhr) { try { xhr.abort(); } catch (e) {} }
+        pendingFiles = pendingFiles.filter(f => f.id !== id);
+        renderAttachList();
+    };
     window.insertImage = insertImage;
     window.saveDraft = saveDraft;
     window.useDraft = useDraft;

@@ -817,7 +817,27 @@ async function lanzouShareUrlOf(fileId) {
 const FILES_META_PATH = 'uploads/files.json';
 const ARCHIVE_DIR = 'uploads/files/';
 const MAX_FILE_BYTES = 100 * 1024 * 1024;          // 单文件最大 100MB
-const ARCHIVE_CHUNK_BYTES = 40 * 1024 * 1024;      // 压缩包分片 40MB（GitHub 单文件上限 100MB）
+const ARCHIVE_CHUNK_BYTES = 40 * 1024 * 1024;      // 分片大小 40MB（GitHub 单文件上限 100MB）
+
+// ---------- 上传进度（内存，供上传期间发布文章后读者查看） ----------
+const uploadProgress = new Map(); // id -> { id, name, size, loaded, status, resolvedId, updatedAt }
+const uploadProgressTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of uploadProgress) {
+        if (now - (v.updatedAt || 0) > 2 * 60 * 60 * 1000) uploadProgress.delete(k);
+    }
+}, 10 * 60 * 1000);
+if (uploadProgressTimer.unref) uploadProgressTimer.unref();
+
+function hashFileSha256(filePath) {
+    return new Promise((resolve, reject) => {
+        const h = crypto.createHash('sha256');
+        const rs = fs.createReadStream(filePath);
+        rs.on('data', d => h.update(d));
+        rs.on('end', () => resolve(h.digest('hex')));
+        rs.on('error', reject);
+    });
+}
 
 // 大文件直接落盘到临时目录，避免内存爆掉
 const fileDiskStorage = multer.diskStorage({
@@ -902,7 +922,56 @@ function safeArchiveName(name) {
     return clean || 'file';
 }
 
-// 上传附件：不压缩、不限大小；电脑存储模式直接流式写入本地存储，GitHub 模式按 40MB 分片写入
+// 上传进度上报（管理员上传时由前端定时调用）
+app.post('/api/files/progress', isAdmin, (req, res) => {
+    const b = req.body || {};
+    const id = String(b.id || '');
+    if (!/^[a-z0-9]{6,24}$/.test(id)) return res.status(400).json({ error: '非法 ID' });
+    const prev = uploadProgress.get(id) || {};
+    uploadProgress.set(id, {
+        id,
+        name: String(b.name || prev.name || '').slice(0, 160),
+        size: Number(b.size || prev.size || 0),
+        loaded: Math.max(Number(b.loaded || 0), prev.loaded || 0),
+        status: b.status === 'failed' ? 'failed' : (prev.status === 'done' ? 'done' : 'uploading'),
+        resolvedId: prev.resolvedId || '',
+        updatedAt: Date.now()
+    });
+    res.json({ ok: true });
+});
+
+// 查询附件状态（公开，读者在文章里看上传进度条用）
+app.get('/api/files/status', async (req, res) => {
+    try {
+        const ids = String(req.query.ids || '').split(',').map(x => x.trim()).filter(x => /^[a-z0-9]{6,24}$/.test(x)).slice(0, 40);
+        if (!ids.length) return res.json({ files: {} });
+        const meta = await getFilesMeta();
+        const out = {};
+        for (const id of ids) {
+            const p = uploadProgress.get(id);
+            const m = meta[id];
+            if (m && m.aliasOf) {
+                const real = meta[m.aliasOf];
+                out[id] = real ? { status: 'done', name: real.name, size: real.size, url: '/api/files/' + real.id } : { status: 'missing' };
+            } else if (m) {
+                out[id] = { status: 'done', name: m.name, size: m.size, url: '/api/files/' + m.id };
+            } else if (p && p.status === 'done' && p.resolvedId) {
+                const real = meta[p.resolvedId];
+                out[id] = real ? { status: 'done', name: real.name, size: real.size, url: '/api/files/' + real.id } : { status: 'missing' };
+            } else if (p) {
+                out[id] = { status: p.status === 'failed' ? 'failed' : 'uploading', name: p.name || '', size: p.size || 0, loaded: p.loaded || 0 };
+            } else {
+                out[id] = { status: 'missing' };
+            }
+        }
+        res.json({ files: out });
+    } catch (err) {
+        res.status(500).json({ error: '查询附件状态失败' });
+    }
+});
+
+// 上传附件：不压缩、不限大小；内容相同（SHA-256 一致）不重复存储，直接复用已有附件
+// 前端可在上传开始前生成 clientId：上传期间先发布文章，读者也能通过进度接口看到进度条
 app.post('/api/files', isAdmin, (req, res, next) => {
     fileUpload.single('file')(req, res, (err) => {
         if (err) return res.status(400).json({ error: '上传失败: ' + err.message });
@@ -910,11 +979,39 @@ app.post('/api/files', isAdmin, (req, res, next) => {
     });
 }, async (req, res) => {
     const inFile = req.file && req.file.path;
+    let id = '';
     try {
         if (!req.file) return res.status(400).json({ error: '未上传文件' });
         const origName = fixUploadName(req.file.originalname || 'file').slice(0, 160);
         const size = req.file.size;
-        const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        const cid = String((req.body && req.body.clientId) || '');
+        id = /^[a-z0-9]{6,24}$/.test(cid) ? cid : (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+        const ua0 = uploadProgress.get(id) || {};
+        uploadProgress.set(id, Object.assign({}, ua0, { id, name: origName, size, loaded: size, status: 'uploading', updatedAt: Date.now() }));
+
+        const meta0 = await getFilesMeta();
+        if (meta0[id] && meta0[id].format === 'original') {
+            // clientId 撞到已有附件：换新 id
+            id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
+
+        // 1) 校验内容：SHA-256 相同 → 不存第二份，记录一个 alias 复用已有附件
+        const hash = await hashFileSha256(inFile);
+        let dup = null;
+        for (const k of Object.keys(meta0)) {
+            const m = meta0[k];
+            if (m && m.format === 'original' && !m.aliasOf && m.hash === hash && m.size === size) { dup = m; break; }
+        }
+        if (dup) {
+            if (!meta0[id]) {
+                meta0[id] = { id, aliasOf: dup.id, name: origName, size, format: 'alias', hash, createdAt: Date.now(), uploader: req.user && req.user.username };
+                await saveFilesMeta(meta0);
+            }
+            uploadProgress.set(id, { id, name: origName, size, loaded: size, status: 'done', resolvedId: dup.id, updatedAt: Date.now() });
+            return res.json({ success: true, deduped: true, file: dup, url: '/api/files/' + dup.id });
+        }
+
+        // 2) 没有相同文件：写入存储（电脑本地流式写入 / GitHub 分片）
         let chunks = 0;
         if (STORAGE_MODE === 'local') {
             await localPutFileStream(ARCHIVE_DIR + id, inFile, size);
@@ -945,15 +1042,21 @@ app.post('/api/files', isAdmin, (req, res, next) => {
             chunks,
             format: 'original',
             storage: STORAGE_MODE,
+            hash,
             createdAt: Date.now(),
             uploader: req.user && req.user.username
         };
         const meta = await getFilesMeta();
         meta[id] = entry;
         await saveFilesMeta(meta);
+        uploadProgress.set(id, { id, name: origName, size, loaded: size, status: 'done', resolvedId: id, updatedAt: Date.now() });
         res.json({ success: true, file: entry, url: '/api/files/' + id });
     } catch (err) {
         console.error('附件上传错误:', err.message);
+        if (id) {
+            const ua = uploadProgress.get(id) || {};
+            uploadProgress.set(id, Object.assign({}, ua, { id, status: 'failed', updatedAt: Date.now() }));
+        }
         res.status(err && err.status ? err.status : 500).json({ error: '上传失败: ' + err.message });
     } finally {
         try { if (inFile) await fs.promises.unlink(inFile); } catch (e) {}
@@ -968,6 +1071,11 @@ app.get('/api/files/:id', async (req, res) => {
         const meta = await getFilesMeta();
         const entry = meta[id];
         if (!entry) return res.status(404).json({ error: '附件不存在' });
+        if (entry.aliasOf) {
+            const real = meta[entry.aliasOf];
+            if (!real) return res.status(404).json({ error: '附件不存在' });
+            return res.redirect(302, '/api/files/' + real.id + (req.query.dl === '0' ? '?dl=0' : ''));
+        }
         if (entry.storage === 'lanzou') {
             const target = entry.shareUrl || (entry.lanzouId ? ('https://www.lanzouo.com/' + entry.lanzouId) : '');
             if (!target) return res.status(404).json({ error: '附件链接不存在' });
@@ -1859,9 +1967,16 @@ app.post('/api/posts', isAdmin, async (req, res) => {
             const meta = await getFilesMeta();
             files = req.body.files.slice(0, 10).map(x => {
                 const id = String(x && x.id ? x.id : x);
-                const m = meta[id];
-                if (!m) return null;
-                return { id: m.id, name: m.name, archiveName: m.archiveName, size: m.size, archiveSize: m.archiveSize, format: m.format || '7z' };
+                let m = meta[id];
+                if (m && m.aliasOf) m = meta[m.aliasOf] || m;
+                if (!m) {
+                    // 上传尚未结束：先存占位附件，读者会看到上传进度条，完成后变成下载链接
+                    if (x && typeof x === 'object' && x.name) {
+                        return { id, name: String(x.name).slice(0, 160), archiveName: String(x.name).slice(0, 160), size: Number(x.size) || 0, format: 'original', status: 'uploading' };
+                    }
+                    return null;
+                }
+                return { id: m.id, name: m.name, archiveName: m.archiveName || m.name, size: m.size, archiveSize: m.archiveSize, format: m.format || 'original', mime: m.mime, status: 'done' };
             }).filter(Boolean);
         }
         const id = generateId(title, content);
