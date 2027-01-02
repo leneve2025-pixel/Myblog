@@ -946,7 +946,7 @@
                             上传附件
                             <input type="file" id="file-upload" style="display:none;" />
                         </label>
-                        <span class="hint-text" id="attach-hint">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB</span>
+                        <span class="hint-text" id="attach-hint">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件不能超过 100MB</span>
                     </div>
                     <div id="attach-list" class="attach-list"></div>
                     <div class="uprogress" id="upload-progress">
@@ -1573,8 +1573,8 @@
     document.getElementById('file-upload').addEventListener('change', async function(e) {
         const f = this.files[0];
         if (!f) return;
-        if (f.size >= 550 * 1024 * 1024) {
-            showToast('单个文件需小于 550MB', 'error');
+        if (f.size > 100 * 1024 * 1024) {
+            showToast('单个文件不能超过 100MB', 'error');
             this.value = '';
             return;
         }
@@ -2497,7 +2497,7 @@
                 if (hint) {
                     hint.textContent = fileStorage === 'lanzou'
                         ? ('上传后自动压缩为 7z（LZMA2 最高压缩率）；压缩包需小于 ' + lanzouMaxMB + 'MB（蓝奏云免费版单文件上限），超过会提示失败；下载会跳转到蓝奏云分享页')
-                        : '上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB';
+                        : '上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件不能超过 100MB';
                 }
             }
 

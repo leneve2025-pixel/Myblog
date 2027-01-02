@@ -644,10 +644,10 @@ async function lanzouShareUrlOf(fileId) {
     return shareUrl;
 }
 
-// ---------- 附件上传：单个文件需小于 550MB；自动压缩为 7z（LZMA2 最高压缩率），下载得到压缩包 ----------
+// ---------- 附件上传：单个文件最大 100MB；自动压缩为 7z（LZMA2 最高压缩率），下载得到压缩包 ----------
 const FILES_META_PATH = 'uploads/files.json';
 const ARCHIVE_DIR = 'uploads/files/';
-const MAX_FILE_BYTES = 550 * 1024 * 1024;          // 单文件需小于 550MB
+const MAX_FILE_BYTES = 100 * 1024 * 1024;          // 单文件最大 100MB
 const ARCHIVE_CHUNK_BYTES = 40 * 1024 * 1024;      // 压缩包分片 40MB（GitHub 单文件上限 100MB）
 
 // 大文件直接落盘到临时目录，避免内存爆掉
@@ -655,7 +655,7 @@ const fileDiskStorage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, os.tmpdir()),
     filename: (req, file, cb) => cb(null, 'myblog-up-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8))
 });
-const fileUpload = multer({ storage: fileDiskStorage, limits: { fileSize: MAX_FILE_BYTES - 1, files: 1 } });
+const fileUpload = multer({ storage: fileDiskStorage, limits: { fileSize: MAX_FILE_BYTES, files: 1 } });
 
 function get7zaPath() {
     try { return require('7zip-bin').path7za; } catch (e) { return '7za'; }
@@ -733,11 +733,11 @@ function safeArchiveName(name) {
     return clean || 'file';
 }
 
-// 上传附件：校验单文件 < 550MB → 7z(LZMA2, -mx=9) → 分片存 GitHub
+// 上传附件：校验单文件 ≤ 100MB → 7z(LZMA2, -mx=9) → 分片存 GitHub
 app.post('/api/files', isAdmin, (req, res, next) => {
     fileUpload.single('file')(req, res, (err) => {
         if (err) {
-            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: '单个文件需小于 550MB' });
+            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: '单个文件不能超过 100MB' });
             return res.status(400).json({ error: '上传失败: ' + err.message });
         }
         next();
@@ -748,7 +748,7 @@ app.post('/api/files', isAdmin, (req, res, next) => {
     const outFile = tmpBase + '.7z';
     try {
         if (!req.file) return res.status(400).json({ error: '未上传文件' });
-        if (req.file.size >= MAX_FILE_BYTES) return res.status(413).json({ error: '单个文件需小于 550MB' });
+        if (req.file.size > MAX_FILE_BYTES) return res.status(413).json({ error: '单个文件不能超过 100MB' });
         const origName = fixUploadName(req.file.originalname || 'file').slice(0, 120);
         // -mx=9 极限 + LZMA2 + solid；-md=16m / -mmt=1 控制内存，避免 Render 免费实例 OOM
         await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-md=16m', '-mmt=1', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
