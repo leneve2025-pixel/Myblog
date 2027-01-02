@@ -946,7 +946,7 @@
                             上传附件
                             <input type="file" id="file-upload" style="display:none;" />
                         </label>
-                        <span class="hint-text" id="attach-hint">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件不能超过 100MB</span>
+                        <span class="hint-text" id="attach-hint">上传后原样保存（不压缩、不限大小），读者下载到原文件；大文件上传/下载耗时较长</span>
                     </div>
                     <div id="attach-list" class="attach-list"></div>
                     <div class="uprogress" id="upload-progress">
@@ -1122,7 +1122,7 @@
         box.innerHTML = pendingFiles.map(f => `
             <div class="attach-chip">
                 <span class="attach-ic">📦</span>
-                <span class="attach-info"><b>${escapeHtml(f.archiveName || ((f.name || 'file') + '.7z'))}</b><small>${escapeHtml(f.name || '')} · ${fmtSize(f.size)} → ${fmtSize(f.archiveSize)}（7z 压缩包）</small></span>
+                <span class="attach-info"><b>${escapeHtml(f.name || 'file')}</b><small>${fmtSize(f.size)} · 原样保存（不压缩）</small></span>
                 <button class="attach-del" title="移除附件" onclick="removeAttachment('${f.id}')">×</button>
             </div>`).join('');
     }
@@ -1130,11 +1130,11 @@
     function renderAttachments(files) {
         if (!Array.isArray(files) || !files.length) return '';
         return `<div class="attachments">
-            <h4>附件（已压缩为 7z，点击下载压缩包）</h4>
+            <h4>附件（原文件下载）</h4>
             ${files.map(f => `
             <a class="attach-item" href="${API_BASE}/files/${encodeURIComponent(f.id)}" download>
                 <span class="attach-ic">📦</span>
-                <span class="attach-info"><b>${escapeHtml(f.archiveName || ((f.name || 'file') + '.7z'))}</b><small>${escapeHtml(f.name || '')} · 原 ${fmtSize(f.size)} → 压缩后 ${fmtSize(f.archiveSize)}</small></span>
+                <span class="attach-info"><b>${escapeHtml(f.name || f.archiveName || 'file')}</b><small>${fmtSize(f.size)}${f.format === 'original' ? '' : ' · 旧版 7z 压缩包'}</small></span>
                 <span class="attach-dl">${f.storage === 'lanzou' ? '蓝奏云下载' : '下载'}</span>
             </a>`).join('')}
         </div>`;
@@ -1568,16 +1568,11 @@
     });
 
     // ============================================================
-    //  附件上传（上传即压缩为 7z，最高压缩率；带上传进度条）
+    //  附件上传（原样保存、不压缩、不限大小；带上传进度条）
     // ============================================================
     document.getElementById('file-upload').addEventListener('change', async function(e) {
         const f = this.files[0];
         if (!f) return;
-        if (f.size > 100 * 1024 * 1024) {
-            showToast('单个文件不能超过 100MB', 'error');
-            this.value = '';
-            return;
-        }
         const box = document.getElementById('attach-list');
         const progEl = document.getElementById('upload-progress');
         const progBar = document.getElementById('upload-progress-bar');
@@ -1619,7 +1614,7 @@
                 xhr.upload.onload = () => {
                     indeterminate = true;
                     curPct = 100;
-                    stageBase = '文件已送达服务器，正在压缩（7z 最高压缩率）并上传蓝奏云：' + f.name + '（' + fmtSize(f.size) + '）… 约需几十秒到几分钟，请耐心等待';
+                    stageBase = '文件已送达服务器，正在保存到存储：' + f.name + '（' + fmtSize(f.size) + '）… 大文件耗时较长，请耐心等待';
                     paint();
                 };
                 xhr.onload = () => {
@@ -1635,7 +1630,7 @@
             stopProgress();
             pendingFiles.push(data.file);
             renderAttachList();
-            showToast((data.file.storage === 'lanzou' ? '已压缩并上传到蓝奏云：' : '已压缩为 7z 并上传：') + data.file.archiveName + '（' + fmtSize(data.file.size) + ' → ' + fmtSize(data.file.archiveSize) + '）', 'success');
+            showToast('已上传：' + (data.file.name || '附件') + '（' + fmtSize(data.file.size) + '）', 'success');
         } catch (err) {
             stopProgress();
             renderAttachList();
@@ -2494,11 +2489,7 @@
                 fileStorage = data.fileStorage === 'lanzou' ? 'lanzou' : 'github';
                 lanzouMaxMB = Number(data.lanzouMaxMB) || 100;
                 const hint = document.getElementById('attach-hint');
-                if (hint) {
-                    hint.textContent = fileStorage === 'lanzou'
-                        ? ('上传后自动压缩为 7z（LZMA2 最高压缩率）；压缩包需小于 ' + lanzouMaxMB + 'MB（蓝奏云免费版单文件上限），超过会提示失败；下载会跳转到蓝奏云分享页')
-                        : '上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件不能超过 100MB';
-                }
+                if (hint) hint.textContent = '上传后原样保存（不压缩、不限大小），读者下载到原文件；大文件上传/下载耗时较长';
             }
 
             posts = data.posts || [];

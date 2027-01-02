@@ -220,6 +220,64 @@ async function localList(dir) {
     return data && Array.isArray(data.files) ? data.files : [];
 }
 
+// 流式把本地临时文件 PUT 到电脑存储（不经过内存，支持超大文件）
+function localPutFileStream(rel, filePath, size) {
+    return new Promise((resolve, reject) => {
+        let u;
+        try { u = new URL(CONFIG.LOCAL_STORAGE_URL.replace(/\/+$/, '') + localFileUrl(rel)); }
+        catch (e) { return reject(localError('LOCAL_STORAGE_URL 无效', 500)); }
+        const mod = u.protocol === 'https:' ? require('https') : require('http');
+        const headers = localAuthHeaders({ 'Content-Type': 'application/octet-stream', 'Content-Length': size });
+        if (LOCAL_HOST_HEADER) headers['Host'] = LOCAL_HOST_HEADER;
+        const req = mod.request({
+            protocol: u.protocol, hostname: u.hostname,
+            port: u.port || (u.protocol === 'https:' ? 443 : 80),
+            path: u.pathname + u.search, method: 'PUT', headers
+        }, (r) => {
+            const cs = [];
+            r.on('data', c => cs.push(c));
+            r.on('end', () => {
+                if (r.statusCode >= 200 && r.statusCode < 300) resolve();
+                else reject(localError('本地存储写入失败 (' + r.statusCode + ')', r.statusCode || 502));
+            });
+            r.on('error', reject);
+        });
+        req.on('error', reject);
+        req.setTimeout(30 * 60 * 1000, () => req.destroy(new Error('本地存储写入超时')));
+        const rs = fs.createReadStream(filePath);
+        rs.on('error', (err) => { try { req.destroy(); } catch (e) {} reject(err); });
+        rs.pipe(req);
+    });
+}
+
+// 从电脑存储流式读取并直接写到 HTTP 响应（大文件不占内存）
+function localStreamToResponse(rel, res) {
+    return new Promise((resolve, reject) => {
+        let u;
+        try { u = new URL(CONFIG.LOCAL_STORAGE_URL.replace(/\/+$/, '') + localFileUrl(rel)); }
+        catch (e) { return reject(localError('LOCAL_STORAGE_URL 无效', 500)); }
+        const mod = u.protocol === 'https:' ? require('https') : require('http');
+        const headers = localAuthHeaders();
+        if (LOCAL_HOST_HEADER) headers['Host'] = LOCAL_HOST_HEADER;
+        const req = mod.request({
+            protocol: u.protocol, hostname: u.hostname,
+            port: u.port || (u.protocol === 'https:' ? 443 : 80),
+            path: u.pathname + u.search, method: 'GET', headers
+        }, (r) => {
+            if (r.statusCode !== 200) {
+                r.resume();
+                return reject(localError('本地存储读取失败 (' + r.statusCode + ')', r.statusCode === 404 ? 404 : 502));
+            }
+            r.pipe(res);
+            r.on('end', resolve);
+            r.on('error', reject);
+        });
+        req.on('error', reject);
+        req.setTimeout(30 * 60 * 1000, () => req.destroy(new Error('本地存储读取超时')));
+        req.end();
+    });
+}
+
 // 读取文本（不存在返回 null）
 async function readRemote(rel) {
     const buf = await readRemoteBuffer(rel);
@@ -766,7 +824,7 @@ const fileDiskStorage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, os.tmpdir()),
     filename: (req, file, cb) => cb(null, 'myblog-up-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8))
 });
-const fileUpload = multer({ storage: fileDiskStorage, limits: { fileSize: MAX_FILE_BYTES, files: 1 } });
+const fileUpload = multer({ storage: fileDiskStorage, limits: { files: 1 } }); // 不限文件大小
 
 function get7zaPath() {
     try { return require('7zip-bin').path7za; } catch (e) { return '7za'; }
@@ -844,82 +902,51 @@ function safeArchiveName(name) {
     return clean || 'file';
 }
 
-// 上传附件：校验单文件 ≤ 100MB → 7z(LZMA2, -mx=9) → 分片存 GitHub
+// 上传附件：不压缩、不限大小；电脑存储模式直接流式写入本地存储，GitHub 模式按 40MB 分片写入
 app.post('/api/files', isAdmin, (req, res, next) => {
     fileUpload.single('file')(req, res, (err) => {
-        if (err) {
-            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: '单个文件不能超过 100MB' });
-            return res.status(400).json({ error: '上传失败: ' + err.message });
-        }
+        if (err) return res.status(400).json({ error: '上传失败: ' + err.message });
         next();
     });
 }, async (req, res) => {
     const inFile = req.file && req.file.path;
-    const tmpBase = path.join(os.tmpdir(), 'myblog-z-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
-    const outFile = tmpBase + '.7z';
     try {
         if (!req.file) return res.status(400).json({ error: '未上传文件' });
-        if (req.file.size > MAX_FILE_BYTES) return res.status(413).json({ error: '单个文件不能超过 100MB' });
-        const origName = fixUploadName(req.file.originalname || 'file').slice(0, 120);
-        // -mx=9 极限 + LZMA2 + solid；-md=16m / -mmt=1 控制内存，避免 Render 免费实例 OOM
-        await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-md=16m', '-mmt=1', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
-        const archiveSize = (await fs.promises.stat(outFile)).size;
+        const origName = fixUploadName(req.file.originalname || 'file').slice(0, 160);
+        const size = req.file.size;
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        if (FILE_STORAGE === 'lanzou') {
-            const archiveName = safeArchiveName(origName) + '.7z';
-            if (!CONFIG.LANZOU_COOKIE) {
-                throw lanzouError('服务端未配置蓝奏云登录 Cookie（环境变量 LANZOU_COOKIE）', 500);
-            }
-            if (archiveSize >= LANZOU_MAX_ARCHIVE_BYTES) {
-                throw lanzouError('压缩后为 ' + (archiveSize / 1024 / 1024).toFixed(1) + ' MB，超过蓝奏云免费版单文件 ' + CONFIG.LANZOU_MAX_MB + 'MB 上限，请压缩/拆分内容后再试', 413);
-            }
-            const uploaded = await lanzouUploadRaw(outFile, archiveName, CONFIG.LANZOU_FOLDER_ID || '-1');
-            const shareUrl = await lanzouShareUrlOf(uploaded.id);
-            const entry = {
-                id,
-                name: origName,
-                archiveName,
-                size: req.file.size,
-                archiveSize,
-                format: '7z',
-                storage: 'lanzou',
-                lanzouId: uploaded.id,
-                shareUrl,
-                createdAt: Date.now(),
-                uploader: req.user.username
-            };
-            const meta = await getFilesMeta();
-            meta[id] = entry;
-            await saveFilesMeta(meta);
-            res.json({ success: true, file: entry, url: '/api/files/' + id });
-            return;
+        let chunks = 0;
+        if (STORAGE_MODE === 'local') {
+            await localPutFileStream(ARCHIVE_DIR + id, inFile, size);
+        } else {
+            const parts = [];
+            const fh = await fs.promises.open(inFile, 'r');
+            try {
+                let off = 0, idx = 0;
+                while (off < size) {
+                    const len = Math.min(ARCHIVE_CHUNK_BYTES, size - off);
+                    const buf = Buffer.alloc(len);
+                    await fh.read(buf, 0, len, off);
+                    parts.push({ rel: ARCHIVE_DIR + id + '.part' + String(idx).padStart(3, '0'), buffer: buf });
+                    off += len;
+                    idx++;
+                }
+            } finally { await fh.close(); }
+            if (!parts.length) throw new Error('文件为空');
+            chunks = parts.length;
+            await writeManyRemoteBuffers(parts, '上传附件: ' + origName + '（' + size + 'B / ' + chunks + ' 片）');
         }
-        const parts = [];
-        const fh = await fs.promises.open(outFile, 'r');
-        try {
-            let off = 0, idx = 0;
-            while (off < archiveSize) {
-                const len = Math.min(ARCHIVE_CHUNK_BYTES, archiveSize - off);
-                const buf = Buffer.alloc(len);
-                await fh.read(buf, 0, len, off);
-                parts.push({ rel: ARCHIVE_DIR + id + '.part' + String(idx).padStart(3, '0'), buffer: buf });
-                off += len;
-                idx++;
-            }
-        } finally { await fh.close(); }
-        if (!parts.length) throw new Error('压缩结果为空');
-        await writeManyRemoteBuffers(parts, '上传附件(7z): ' + origName + '（' + archiveSize + 'B / ' + parts.length + ' 片）');
         const entry = {
             id,
             name: origName,
-            archiveName: safeArchiveName(origName) + '.7z',
-            size: req.file.size,
-            archiveSize,
-            chunks: parts.length,
-            chunkBytes: ARCHIVE_CHUNK_BYTES,
-            format: '7z',
+            archiveName: origName,
+            size,
+            mime: req.file.mimetype || 'application/octet-stream',
+            chunks,
+            format: 'original',
+            storage: STORAGE_MODE,
             createdAt: Date.now(),
-            uploader: req.user.username
+            uploader: req.user && req.user.username
         };
         const meta = await getFilesMeta();
         meta[id] = entry;
@@ -930,7 +957,6 @@ app.post('/api/files', isAdmin, (req, res, next) => {
         res.status(err && err.status ? err.status : 500).json({ error: '上传失败: ' + err.message });
     } finally {
         try { if (inFile) await fs.promises.unlink(inFile); } catch (e) {}
-        try { await fs.promises.unlink(outFile); } catch (e) {}
     }
 });
 
@@ -947,6 +973,33 @@ app.get('/api/files/:id', async (req, res) => {
             if (!target) return res.status(404).json({ error: '附件链接不存在' });
             res.setHeader('Cache-Control', 'no-store');
             return res.redirect(302, target);
+        }
+        if (entry.format === 'original') {
+            const dispName = entry.name || 'file';
+            res.setHeader('Content-Type', entry.mime || 'application/octet-stream');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            if (req.query.dl !== '0') {
+                res.setHeader('Content-Disposition', "attachment; filename=\"file\"; filename*=UTF-8''" + encodeURIComponent(dispName));
+            }
+            if (entry.size) res.setHeader('Content-Length', entry.size);
+            const nChunks = Number(entry.chunks) || 0;
+            if (nChunks >= 1) {
+                for (let i = 0; i < nChunks; i++) {
+                    const buf = await readRemoteBuffer(ARCHIVE_DIR + id + '.part' + String(i).padStart(3, '0'));
+                    if (!buf) { res.destroy(); return; }
+                    await new Promise(resolve => { if (res.write(buf)) resolve(); else res.once('drain', resolve); });
+                }
+                res.end();
+                return;
+            }
+            if (entry.storage === 'local' || STORAGE_MODE === 'local') {
+                await localStreamToResponse(ARCHIVE_DIR + id, res);
+                return;
+            }
+            const original = await readRemoteBuffer(ARCHIVE_DIR + id);
+            if (!original) { res.removeHeader('Content-Length'); res.removeHeader('Content-Disposition'); return res.status(404).json({ error: '附件不存在' }); }
+            res.end(original);
+            return;
         }
         const archiveName = entry.archiveName || (safeArchiveName(entry.name) + '.7z');
         const chunks = Number(entry.chunks) || 0;
@@ -972,7 +1025,10 @@ app.get('/api/files/:id', async (req, res) => {
         res.send(buf);
     } catch (err) {
         if (res.headersSent) { res.destroy(); return; }
-        if (isNotFound(err)) return res.status(404).json({ error: '附件不存在' });
+        if (isNotFound(err) || (err && err.status === 404)) {
+            try { res.removeHeader('Content-Length'); res.removeHeader('Content-Disposition'); res.removeHeader('Content-Type'); } catch (e) {}
+            return res.status(404).json({ error: '附件不存在' });
+        }
         console.error('读取附件错误:', err.message);
         res.status(500).json({ error: '读取附件失败' });
     }
