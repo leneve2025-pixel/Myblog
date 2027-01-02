@@ -156,6 +156,42 @@ async function writeRemoteBuffer(rel, buffer, message) {
     }
 }
 
+// 批量写入（一次提交多个文件，减少提交次数；用于大压缩包分片）
+async function writeManyRemoteBuffers(files, message) {
+    const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
+    const entries = [];
+    for (const f of files) {
+        const blob = await ghJson(repoBase + '/git/blobs', {
+            method: 'POST',
+            body: { content: Buffer.from(f.buffer).toString('base64'), encoding: 'base64' }
+        });
+        entries.push({ path: GH_PREFIX + f.rel, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+    for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+            const ref = await ghJson(repoBase + '/git/ref/heads/' + encodeURIComponent(GH_BRANCH));
+            const commitSha = ref.object.sha;
+            const commit = await ghJson(repoBase + '/git/commits/' + commitSha);
+            const tree = await ghJson(repoBase + '/git/trees', {
+                method: 'POST',
+                body: { base_tree: commit.tree.sha, tree: entries }
+            });
+            const newCommit = await ghJson(repoBase + '/git/commits', {
+                method: 'POST',
+                body: { message: message || '写入文件', tree: tree.sha, parents: [commitSha] }
+            });
+            await ghJson(repoBase + '/git/refs/heads/' + encodeURIComponent(GH_BRANCH), {
+                method: 'PATCH',
+                body: { sha: newCommit.sha, force: false }
+            });
+            return;
+        } catch (err) {
+            if (attempt === 3) throw err;
+            await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+        }
+    }
+}
+
 async function writeRemote(rel, content, message) {
     await writeRemoteBuffer(rel, Buffer.from(String(content), 'utf8'), message);
 }
@@ -478,10 +514,18 @@ app.get('/uploads/:name', async (req, res) => {
     }
 });
 
-// ---------- 附件上传：自动压缩为 7z（LZMA2，最高压缩率），下载得到压缩包 ----------
+// ---------- 附件上传：单个文件需小于 550MB；自动压缩为 7z（LZMA2 最高压缩率），下载得到压缩包 ----------
 const FILES_META_PATH = 'uploads/files.json';
 const ARCHIVE_DIR = 'uploads/files/';
-const fileUpload = multer({ storage, limits: { fileSize: 40 * 1024 * 1024 } });
+const MAX_FILE_BYTES = 550 * 1024 * 1024;          // 单文件需小于 550MB
+const ARCHIVE_CHUNK_BYTES = 40 * 1024 * 1024;      // 压缩包分片 40MB（GitHub 单文件上限 100MB）
+
+// 大文件直接落盘到临时目录，避免内存爆掉
+const fileDiskStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, os.tmpdir()),
+    filename: (req, file, cb) => cb(null, 'myblog-up-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8))
+});
+const fileUpload = multer({ storage: fileDiskStorage, limits: { fileSize: MAX_FILE_BYTES - 1, files: 1 } });
 
 function get7zaPath() {
     try { return require('7zip-bin').path7za; } catch (e) { return '7za'; }
@@ -545,7 +589,7 @@ function fixUploadName(name) {
     const raw = String(name || '');
     try {
         const utf8 = Buffer.from(raw, 'latin1').toString('utf8');
-        if (!utf8.includes('�')) return utf8;
+        if (!utf8.includes('\uFFFD')) return utf8;
     } catch (e) {}
     return raw;
 }
@@ -559,26 +603,50 @@ function safeArchiveName(name) {
     return clean || 'file';
 }
 
-// 上传附件：任何类型文件 → 7z(LZMA2, -mx=9) → 存 GitHub；返回元数据
-app.post('/api/files', isAdmin, fileUpload.single('file'), async (req, res) => {
-    const tmpBase = path.join(os.tmpdir(), 'myblog-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
-    const inFile = tmpBase + '.in';
+// 上传附件：校验单文件 < 550MB → 7z(LZMA2, -mx=9) → 分片存 GitHub
+app.post('/api/files', isAdmin, (req, res, next) => {
+    fileUpload.single('file')(req, res, (err) => {
+        if (err) {
+            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: '单个文件需小于 550MB' });
+            return res.status(400).json({ error: '上传失败: ' + err.message });
+        }
+        next();
+    });
+}, async (req, res) => {
+    const inFile = req.file && req.file.path;
+    const tmpBase = path.join(os.tmpdir(), 'myblog-z-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
     const outFile = tmpBase + '.7z';
     try {
         if (!req.file) return res.status(400).json({ error: '未上传文件' });
+        if (req.file.size >= MAX_FILE_BYTES) return res.status(413).json({ error: '单个文件需小于 550MB' });
         const origName = fixUploadName(req.file.originalname || 'file').slice(0, 120);
-        await fs.promises.writeFile(inFile, req.file.buffer);
-        // -mx=9（极限）+ LZMA2 + solid = 7z 最高压缩率
-        await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
-        const archive = await fs.promises.readFile(outFile);
+        // -mx=9 极限 + LZMA2 + solid；-md=16m / -mmt=1 控制内存，避免 Render 免费实例 OOM
+        await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-md=16m', '-mmt=1', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
+        const archiveSize = (await fs.promises.stat(outFile)).size;
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        await writeRemoteBuffer(ARCHIVE_DIR + id + '.7z', archive, '上传附件(7z): ' + origName);
+        const parts = [];
+        const fh = await fs.promises.open(outFile, 'r');
+        try {
+            let off = 0, idx = 0;
+            while (off < archiveSize) {
+                const len = Math.min(ARCHIVE_CHUNK_BYTES, archiveSize - off);
+                const buf = Buffer.alloc(len);
+                await fh.read(buf, 0, len, off);
+                parts.push({ rel: ARCHIVE_DIR + id + '.part' + String(idx).padStart(3, '0'), buffer: buf });
+                off += len;
+                idx++;
+            }
+        } finally { await fh.close(); }
+        if (!parts.length) throw new Error('压缩结果为空');
+        await writeManyRemoteBuffers(parts, '上传附件(7z): ' + origName + '（' + archiveSize + 'B / ' + parts.length + ' 片）');
         const entry = {
             id,
             name: origName,
             archiveName: safeArchiveName(origName) + '.7z',
             size: req.file.size,
-            archiveSize: archive.length,
+            archiveSize,
+            chunks: parts.length,
+            chunkBytes: ARCHIVE_CHUNK_BYTES,
             format: '7z',
             createdAt: Date.now(),
             uploader: req.user.username
@@ -591,12 +659,12 @@ app.post('/api/files', isAdmin, fileUpload.single('file'), async (req, res) => {
         console.error('附件上传错误:', err.message);
         res.status(500).json({ error: '上传失败: ' + err.message });
     } finally {
-        try { await fs.promises.unlink(inFile); } catch (e) {}
+        try { if (inFile) await fs.promises.unlink(inFile); } catch (e) {}
         try { await fs.promises.unlink(outFile); } catch (e) {}
     }
 });
 
-// 下载附件：始终返回压缩包（.7z），浏览器按附件下载
+// 下载附件：始终返回压缩包（.7z），分片按顺序拼接，浏览器按附件下载
 app.get('/api/files/:id', async (req, res) => {
     try {
         const id = String(req.params.id || '');
@@ -604,17 +672,30 @@ app.get('/api/files/:id', async (req, res) => {
         const meta = await getFilesMeta();
         const entry = meta[id];
         if (!entry) return res.status(404).json({ error: '附件不存在' });
-        const buf = await readRemoteBuffer(ARCHIVE_DIR + id + '.7z');
-        if (!buf) return res.status(404).json({ error: '附件不存在' });
         const archiveName = entry.archiveName || (safeArchiveName(entry.name) + '.7z');
+        const chunks = Number(entry.chunks) || 0;
         res.setHeader('Content-Type', 'application/x-7z-compressed');
-        res.setHeader('Content-Length', buf.length);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         if (req.query.dl !== '0') {
             res.setHeader('Content-Disposition', "attachment; filename=\"file.7z\"; filename*=UTF-8''" + encodeURIComponent(archiveName));
         }
+        if (chunks >= 1) {
+            if (entry.archiveSize) res.setHeader('Content-Length', entry.archiveSize);
+            for (let i = 0; i < chunks; i++) {
+                const buf = await readRemoteBuffer(ARCHIVE_DIR + id + '.part' + String(i).padStart(3, '0'));
+                if (!buf) { res.destroy(); return; }
+                await new Promise(resolve => { if (res.write(buf)) resolve(); else res.once('drain', resolve); });
+            }
+            res.end();
+            return;
+        }
+        // 兼容早期单文件存储（uploads/files/<id>.7z）
+        const buf = await readRemoteBuffer(ARCHIVE_DIR + id + '.7z');
+        if (!buf) return res.status(404).json({ error: '附件不存在' });
+        res.setHeader('Content-Length', buf.length);
         res.send(buf);
     } catch (err) {
+        if (res.headersSent) { res.destroy(); return; }
         if (isNotFound(err)) return res.status(404).json({ error: '附件不存在' });
         console.error('读取附件错误:', err.message);
         res.status(500).json({ error: '读取附件失败' });

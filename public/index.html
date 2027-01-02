@@ -939,7 +939,7 @@
                             上传附件
                             <input type="file" id="file-upload" style="display:none;" />
                         </label>
-                        <span class="hint-text">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件 ≤ 40MB</span>
+                        <span class="hint-text">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB</span>
                     </div>
                     <div id="attach-list" class="attach-list"></div>
                 </div>
@@ -1560,13 +1560,13 @@
     document.getElementById('file-upload').addEventListener('change', async function(e) {
         const f = this.files[0];
         if (!f) return;
-        if (f.size > 40 * 1024 * 1024) {
-            showToast('文件不能超过 40MB', 'error');
+        if (f.size >= 550 * 1024 * 1024) {
+            showToast('单个文件需小于 550MB', 'error');
             this.value = '';
             return;
         }
         const box = document.getElementById('attach-list');
-        if (box) box.innerHTML = '<div class="attach-chip uploading">正在压缩并上传（7z LZMA2）：' + escapeHtml(f.name) + ' …</div>';
+        if (box) box.innerHTML = '<div class="attach-chip uploading">正在压缩并上传（7z LZMA2）：' + escapeHtml(f.name) + '（' + fmtSize(f.size) + '）… 大文件需要较长时间，请勿关闭页面</div>';
         try {
             const fd = new FormData();
             fd.append('file', f);
