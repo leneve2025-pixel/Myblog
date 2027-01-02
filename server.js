@@ -220,14 +220,16 @@ async function localList(dir) {
     return data && Array.isArray(data.files) ? data.files : [];
 }
 
-// 流式把本地临时文件 PUT 到电脑存储（不经过内存，支持超大文件）
-function localPutFileStream(rel, filePath, size) {
+// 上传到电脑存储：按 1MB 分片 PUT（每片独立文件、可重试），全部分片完成后调 /api/merge 合并
+// 原因：Render 到家用隧道（frp）单请求响应超时约 5 分钟，整文件 PUT 大文件会 408
+const LOCAL_PUT_CHUNK = 1024 * 1024;
+function localPutChunk(filePath, start, len, rel) {
     return new Promise((resolve, reject) => {
         let u;
         try { u = new URL(CONFIG.LOCAL_STORAGE_URL.replace(/\/+$/, '') + localFileUrl(rel)); }
         catch (e) { return reject(localError('LOCAL_STORAGE_URL 无效', 500)); }
         const mod = u.protocol === 'https:' ? require('https') : require('http');
-        const headers = localAuthHeaders({ 'Content-Type': 'application/octet-stream', 'Content-Length': size });
+        const headers = localAuthHeaders({ 'Content-Type': 'application/octet-stream', 'Content-Length': len });
         if (LOCAL_HOST_HEADER) headers['Host'] = LOCAL_HOST_HEADER;
         const req = mod.request({
             protocol: u.protocol, hostname: u.hostname,
@@ -243,11 +245,47 @@ function localPutFileStream(rel, filePath, size) {
             r.on('error', reject);
         });
         req.on('error', reject);
-        req.setTimeout(30 * 60 * 1000, () => req.destroy(new Error('本地存储写入超时')));
-        const rs = fs.createReadStream(filePath);
+        req.setTimeout(180 * 1000, () => req.destroy(new Error('本地存储写入超时')));
+        if (len <= 0) { req.end(); return; }
+        const rs = fs.createReadStream(filePath, { start, end: start + len - 1 });
         rs.on('error', (err) => { try { req.destroy(); } catch (e) {} reject(err); });
         rs.pipe(req);
     });
+}
+async function localPutFileStream(rel, filePath, size) {
+    // 小文件（≤1MB）直接一次 PUT
+    if (size <= LOCAL_PUT_CHUNK) {
+        await localPutChunk(filePath, 0, size, rel);
+        return;
+    }
+    const parts = [];
+    let offset = 0, idx = 0;
+    try {
+        while (offset < size) {
+            const len = Math.min(LOCAL_PUT_CHUNK, size - offset);
+            const partRel = rel + '.part' + String(idx).padStart(4, '0');
+            let lastErr = null;
+            for (let attempt = 0; attempt < 4; attempt++) {
+                try { await localPutChunk(filePath, offset, len, partRel); lastErr = null; break; }
+                catch (err) { lastErr = err; await new Promise(r => setTimeout(r, 600 * (attempt + 1))); }
+            }
+            if (lastErr) throw lastErr;
+            parts.push(partRel);
+            offset += len;
+            idx++;
+        }
+        const r = await localRequest('POST', '/api/merge', {
+            headers: { 'Content-Type': 'application/json' },
+            body: Buffer.from(JSON.stringify({ dest: rel, parts })),
+            timeoutMs: 180 * 1000
+        });
+        if (r.status < 200 || r.status >= 300) throw localError('本地存储合并失败 (' + r.status + ')', r.status || 502);
+    } catch (err) {
+        for (const p of parts) {
+            try { await localRequest('DELETE', localFileUrl(p), { timeoutMs: 15000 }); } catch (e) {}
+        }
+        throw err;
+    }
 }
 
 // 从电脑存储流式读取并直接写到 HTTP 响应（大文件不占内存）
