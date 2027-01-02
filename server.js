@@ -487,11 +487,35 @@ function get7zaPath() {
     try { return require('7zip-bin').path7za; } catch (e) { return '7za'; }
 }
 
+// Render 等环境里 node_modules 中的 7za 可能没有可执行权限（EACCES）：
+// 非 Windows 下先检查，不行则复制到临时目录并 chmod +x 后运行
+let cached7zaPath = null;
+async function ensure7za() {
+    if (cached7zaPath) return cached7zaPath;
+    const src = get7zaPath();
+    if (process.platform === 'win32') { cached7zaPath = src; return src; }
+    try {
+        await fs.promises.access(src, fs.constants.X_OK);
+        cached7zaPath = src;
+        return src;
+    } catch (e) { /* 没有执行权限，继续处理 */ }
+    const dst = path.join(os.tmpdir(), 'myblog-7za');
+    try {
+        await fs.promises.access(dst, fs.constants.X_OK);
+        cached7zaPath = dst;
+        return dst;
+    } catch (e) { /* 还没复制过 */ }
+    await fs.promises.copyFile(src, dst);
+    await fs.promises.chmod(dst, 0o755);
+    cached7zaPath = dst;
+    return dst;
+}
+
 function run7za(args) {
-    return new Promise((resolve, reject) => {
+    return ensure7za().then(bin => new Promise((resolve, reject) => {
         let child;
         try {
-            child = spawn(get7zaPath(), args, { windowsHide: true });
+            child = spawn(bin, args, { windowsHide: true });
         } catch (e) { return reject(e); }
         let err = '';
         child.stderr.on('data', d => { err += d.toString(); });
@@ -500,7 +524,7 @@ function run7za(args) {
             if (code === 0) resolve();
             else reject(new Error(err.trim().slice(0, 200) || ('7z 退出码 ' + code)));
         });
-    });
+    }));
 }
 
 async function getFilesMeta() {
