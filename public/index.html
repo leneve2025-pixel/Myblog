@@ -516,6 +516,13 @@
         .github-login-divider:before, .github-login-divider:after { content: ""; flex: 1; height: 1px; background: var(--border); }
         .github-login-btn { display: none; width: 100%; text-align: center; text-decoration: none; box-sizing: border-box; }
         .oauth-stack { display: flex; flex-direction: column; gap: 10px; }
+        .tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 999px; background: var(--surface-hover); margin: 0 0 18px; }
+        .tabs button { border: 0; background: transparent; border-radius: 999px; padding: 9px 18px; font-size: 13.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; transition: background 0.18s, color 0.18s; }
+        .tabs button:hover { color: var(--text-primary); }
+        .tabs button.on { background: var(--surface-solid); color: var(--primary); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10); }
+        .tab-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--primary-container); color: var(--on-primary-container); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+        .pm-pane, .ap-pane { display: none; }
+        .pm-pane.active, .ap-pane.active { display: block; }
         .auth-tabs { display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: var(--surface-hover); margin-bottom: 16px; }
         .auth-tabs button { flex: 1; border: 0; background: transparent; border-radius: 999px; padding: 9px 8px; font-size: 13.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; font-family: inherit; transition: background 0.18s, color 0.18s; }
         .auth-tabs button.on { background: var(--surface-solid); color: var(--primary); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10); }
@@ -704,7 +711,6 @@
         </div>
         <nav class="nav-links">
             <a data-view="home" class="active" id="nav-home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg> 首页</a>
-            <a data-view="publish"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg> 发布</a>
             <a data-view="admin"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 管理</a>
             <a data-view="post-delete" id="nav-delete" style="display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg> 文章管理</a>
             <a href="https://xpax.onrender.com" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> 反馈</a>
@@ -724,41 +730,6 @@
             <div class="detail-back" onclick="goHome()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg> 返回</div>
             <div id="detail-content"></div>
             <div id="comments-area"></div>
-        </div>
-
-        <!-- 发布 -->
-        <div id="view-publish" class="view">
-            <h1 class="page-heading"><span class="dot"></span>发布新文章</h1>
-            <div class="panel">
-                <label class="field-label">文章标题</label>
-                <input class="field" type="text" id="pub-title" placeholder="输入文章标题" style="margin-bottom:14px;" oninput="saveDraft()" />
-                <label class="field-label">封面图片</label>
-                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
-                    <label class="file-input-label">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-                        选择封面图片
-                        <input type="file" id="cover-upload" accept="image/*" />
-                    </label>
-                    <span class="hint-text">或粘贴网络图片 URL</span>
-                </div>
-                <input class="field" type="text" id="pub-cover-url" placeholder="或直接粘贴图片 URL" oninput="saveDraft()" />
-                <img id="cover-preview" class="cover-preview" alt="封面预览" />
-                <div style="margin:16px 0 8px;">
-                    <button class="btn btn-outline btn-sm" onclick="insertImage()">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-                        插入图片
-                    </button>
-                    <input type="file" id="image-upload" accept="image/*" style="display:none;" />
-                    <span class="hint-text" style="margin-left:10px;">正文支持 Markdown 语法：![]() 图片、[文字](链接)、**加粗**、# 标题</span>
-                </div>
-                <textarea class="field" id="pub-content" placeholder="正文内容…" style="min-height:220px;" oninput="saveDraft()"></textarea>
-                <div style="margin-top:16px;">
-                    <button id="publish-btn" class="btn" onclick="handlePublish()">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-11 11"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
-                        发布文章
-                    </button>
-                </div>
-            </div>
         </div>
 
         <!-- 管理 -->
@@ -804,26 +775,23 @@
                 </div>
             </div>
             <div id="admin-panel" style="display:none;">
-                <div id="admin-content">
-                    <!-- 修改博客标题 -->
-                    <div class="panel super-only config-area">
-                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>修改博客标题</h4>
-                        <div class="row">
-                            <input class="field" type="text" id="blog-title-input" placeholder="输入新标题" />
-                            <button class="btn" onclick="handleUpdateTitle()">保存</button>
-                        </div>
-                    </div>
-                    <!-- 显示名 -->
+                <div class="tabs" id="adminTabs">
+                    <button type="button" class="on" data-at="account" onclick="setAdminTab('account')">账号资料</button>
+                    <button type="button" data-at="bind" onclick="setAdminTab('bind')">第三方绑定</button>
+                    <button type="button" class="super-only" data-at="site" onclick="setAdminTab('site')">站点设置</button>
+                    <button type="button" class="super-only" data-at="members" onclick="setAdminTab('members')">成员管理</button>
+                </div>
+
+                <!-- 账号资料 -->
+                <div id="ap-pane-account" class="ap-pane active">
                     <div class="panel admin-only">
-                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg>修改我的显示名</h4>
-                        <div class="row">
-                            <input class="field" type="text" id="display-name-input" placeholder="新显示名" />
-                            <button class="btn" onclick="handleUpdateDisplayName()">更新</button>
+                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>个人资料</h4>
+                        <label class="field-label">显示名</label>
+                        <div class="row" style="margin-bottom:14px;">
+                            <input class="field" type="text" id="display-name-input" placeholder="显示名" />
+                            <button class="btn" onclick="handleUpdateDisplayName()">保存</button>
                         </div>
-                    </div>
-                    <!-- 头像 -->
-                    <div class="panel admin-only">
-                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>修改头像</h4>
+                        <label class="field-label">头像</label>
                         <div class="row">
                             <img id="avatar-preview" class="avatar-preview" src="" alt="当前头像" />
                             <label class="file-input-label">
@@ -835,7 +803,6 @@
                             <button class="btn" onclick="handleUpdateAvatar()">保存头像</button>
                         </div>
                     </div>
-                    <!-- 密码 -->
                     <div class="panel admin-only change-pwd-area">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>修改密码</h4>
                         <div class="row">
@@ -844,7 +811,10 @@
                             <button class="btn" onclick="handleChangePassword()">修改</button>
                         </div>
                     </div>
-                    <!-- 第三方账号绑定 -->
+                </div>
+
+                <!-- 第三方绑定 -->
+                <div id="ap-pane-bind" class="ap-pane">
                     <div class="panel">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>第三方账号绑定</h4>
                         <div class="bind-list">
@@ -865,8 +835,22 @@
                         </div>
                         <p class="hint-text">绑定后可直接用对应第三方账号登录当前账号；用户名 / 密码登录仍然可用。</p>
                     </div>
-                    <!-- 管理员邀请码 -->
-                    <div class="panel super-only" id="invite-mgmt-section">
+                </div>
+
+                <!-- 站点设置（超管） -->
+                <div id="ap-pane-site" class="ap-pane">
+                    <div class="panel config-area">
+                        <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>博客标题</h4>
+                        <div class="row">
+                            <input class="field" type="text" id="blog-title-input" placeholder="输入新标题" />
+                            <button class="btn" onclick="handleUpdateTitle()">保存</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 成员管理（超管） -->
+                <div id="ap-pane-members" class="ap-pane">
+                    <div class="panel" id="invite-mgmt-section">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>管理员邀请码</h4>
                         <p class="hint-text">注册时填邀请码即成为管理员（可发布文章）。邀请码 5×5 共 25 位，不含 A / D / F / 0 / 1；一次性使用，用完失效，未使用的可撤销。</p>
                         <div class="row" style="margin:10px 0; flex-wrap:wrap;">
@@ -880,8 +864,7 @@
                         </div>
                         <div id="invite-list"></div>
                     </div>
-                    <!-- 用户管理 -->
-                    <div class="panel super-only" id="user-mgmt-section">
+                    <div class="panel" id="user-mgmt-section">
                         <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>管理员管理</h4>
                         <div class="row" style="margin-bottom:12px;">
                             <input class="field" type="text" id="new-username" placeholder="新管理员用户名" style="flex:1; min-width:130px;" />
@@ -891,6 +874,7 @@
                         <div id="user-list"></div>
                     </div>
                 </div>
+
                 <button class="btn btn-outline" onclick="handleLogout()" style="margin-top:6px;">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
                     退出登录
@@ -898,46 +882,71 @@
             </div>
         </div>
 
-        <!-- 文章管理（发布 / 删除 / 清空） -->
+        <!-- 文章管理（发布 / 列表 / 危险操作） -->
         <div id="view-post-delete" class="view">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
-                <h1 class="page-heading" style="margin-bottom:4px;"><span class="dot"></span>文章管理</h1>
-                <button class="btn" onclick="switchView('admin')">← 返回管理后台</button>
-            </div>
-            <p class="meta-hint">发布新文章、勾选删除、批量清空都在这个页面完成。</p>
-
-            <!-- 发布新文章 -->
-            <div class="panel admin-only">
-                <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>发布新文章</h4>
-                <form class="add-form" onsubmit="handleAddPost(event)">
-                    <input class="field" type="text" id="add-title" placeholder="标题" required style="margin-bottom:10px;" oninput="saveAdminDraft()" />
-                    <input class="field" type="text" id="add-cover" placeholder="封面图 URL（可选）" style="margin-bottom:10px;" oninput="saveAdminDraft()" />
-                    <textarea class="field" id="add-content" placeholder="正文" required style="margin-bottom:12px;" oninput="saveAdminDraft()"></textarea>
-                    <button type="submit" class="btn">发布</button>
-                </form>
+            <h1 class="page-heading"><span class="dot"></span>文章管理</h1>
+            <p class="meta-hint" id="post-manage-hint">发布新文章、管理已有文章都在这里。</p>
+            <div class="tabs" id="pmTabs">
+                <button type="button" class="on" data-pm="publish" onclick="setPmTab('publish')">发布文章</button>
+                <button type="button" data-pm="list" onclick="setPmTab('list')">文章列表 <span class="tab-badge" id="pmCount">0</span></button>
+                <button type="button" data-pm="danger" onclick="setPmTab('danger')">危险操作</button>
             </div>
 
-            <!-- 删除文章 -->
+            <div id="pm-pane-publish" class="pm-pane active">
             <div class="panel">
-                <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>删除文章</h4>
-                <p class="hint-text" id="delete-page-hint">勾选要删除的文章后点击「删除所选」。</p>
-                <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;">
-                        <input type="checkbox" id="delete-select-all" onchange="toggleSelectAllPosts(this.checked)" /> 全选 / 取消全选
+                <label class="field-label">文章标题</label>
+                <input class="field" type="text" id="pub-title" placeholder="输入文章标题" style="margin-bottom:14px;" oninput="saveDraft()" />
+                <label class="field-label">封面图片</label>
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+                    <label class="file-input-label">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                        选择封面图片
+                        <input type="file" id="cover-upload" accept="image/*" />
                     </label>
-                    <div class="row" style="gap:10px;align-items:center;">
-                        <span class="hint-text" id="delete-selected-count">已选 0 篇</span>
-                        <button class="btn btn-danger" id="delete-selected-btn" onclick="handleDeleteSelected()" disabled>删除所选</button>
-                    </div>
+                    <span class="hint-text">或粘贴网络图片 URL</span>
                 </div>
-                <div id="delete-post-list" style="margin-top:10px;"></div>
+                <input class="field" type="text" id="pub-cover-url" placeholder="或直接粘贴图片 URL" oninput="saveDraft()" />
+                <img id="cover-preview" class="cover-preview" alt="封面预览" />
+                <div style="margin:16px 0 8px;">
+                    <button class="btn btn-outline btn-sm" onclick="insertImage()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                        插入图片
+                    </button>
+                    <input type="file" id="image-upload" accept="image/*" style="display:none;" />
+                    <span class="hint-text" style="margin-left:10px;">正文支持 Markdown 语法：![]() 图片、[文字](链接)、**加粗**、# 标题</span>
+                </div>
+                <textarea class="field" id="pub-content" placeholder="正文内容…" style="min-height:220px;" oninput="saveDraft()"></textarea>
+                <div style="margin-top:16px;">
+                    <button id="publish-btn" class="btn" onclick="handlePublish()">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-11 11"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
+                        发布文章
+                    </button>
+                </div>
+            </div>
             </div>
 
-            <!-- 危险操作 -->
-            <div class="panel super-only">
-                <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>危险操作</h4>
-                <button class="btn btn-danger" onclick="handleClearAllPosts()">清空所有文章</button>
-                <p class="hint-text" style="color:var(--error); margin-top:10px;">此操作将删除所有文章，不可恢复！</p>
+            <div id="pm-pane-list" class="pm-pane">
+                <div class="panel">
+                    <p class="hint-text" id="delete-page-hint">勾选要删除的文章后点击「删除所选」。</p>
+                    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;">
+                            <input type="checkbox" id="delete-select-all" onchange="toggleSelectAllPosts(this.checked)" /> 全选 / 取消全选
+                        </label>
+                        <div class="row" style="gap:10px;align-items:center;">
+                            <span class="hint-text" id="delete-selected-count">已选 0 篇</span>
+                            <button class="btn btn-danger" id="delete-selected-btn" onclick="handleDeleteSelected()" disabled>删除所选</button>
+                        </div>
+                    </div>
+                    <div id="delete-post-list" style="margin-top:10px;"></div>
+                </div>
+            </div>
+
+            <div id="pm-pane-danger" class="pm-pane">
+                <div class="panel">
+                    <h4><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>危险操作</h4>
+                    <button class="btn btn-danger" onclick="handleClearAllPosts()">清空所有文章</button>
+                    <p class="hint-text" style="color:var(--error); margin-top:10px;">此操作将删除所有文章，不可恢复！</p>
+                </div>
             </div>
         </div>
     </main>
@@ -1140,16 +1149,13 @@
 
     // ============================================================
     //  草稿管理（本地 localStorage，刷新 / 退出自动保存；下次进入可选择删除或使用）
-    //  支持两处表单：publish = 发布页，admin = 管理后台快捷发布
     // ============================================================
     const DRAFT_FORMS = {
-        publish: { key: 'blog_draft', title: 'pub-title', content: 'pub-content', cover: 'pub-cover-url', preview: 'cover-preview', name: '发布页' },
-        admin: { key: 'blog_admin_draft', title: 'add-title', content: 'add-content', cover: 'add-cover', preview: '', name: '管理后台快捷发布' }
+        publish: { key: 'blog_draft', title: 'pub-title', content: 'pub-content', cover: 'pub-cover-url', preview: 'cover-preview', name: '发布文章' }
     };
     let draftTarget = 'publish';
     let draftTimer = null;
-    let adminDraftTimer = null;
-    const draftPromptSig = { publish: '', admin: '' };
+    const draftPromptSig = { publish: '' };
 
     function readDraft(target) {
         try {
@@ -1181,20 +1187,15 @@
         draftTimer = setTimeout(() => saveDraftNow('publish'), 250);
     }
 
-    function saveAdminDraft() {
-        clearTimeout(adminDraftTimer);
-        adminDraftTimer = setTimeout(() => saveDraftNow('admin'), 250);
-    }
-
     function clearDraft(target) {
         try { localStorage.removeItem(DRAFT_FORMS[target || 'publish'].key); } catch (e) {}
     }
 
     // 刷新 / 关闭页面 / 切到后台时立刻落盘，避免 250ms 防抖窗口内丢内容
-    window.addEventListener('beforeunload', () => { saveDraftNow('publish'); saveDraftNow('admin'); });
-    window.addEventListener('pagehide', () => { saveDraftNow('publish'); saveDraftNow('admin'); });
+    window.addEventListener('beforeunload', () => saveDraftNow('publish'));
+    window.addEventListener('pagehide', () => saveDraftNow('publish'));
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { saveDraftNow('publish'); saveDraftNow('admin'); }
+        if (document.visibilityState === 'hidden') saveDraftNow('publish');
     });
 
     function maybePromptDraft(target) {
@@ -1460,14 +1461,6 @@
             }
         } else if (view === 'detail') {
             document.getElementById('view-detail').classList.add('active');
-        } else if (view === 'publish') {
-            document.getElementById('view-publish').classList.add('active');
-            if (!currentUser) {
-                showToast('请先登录', 'error');
-                switchView('admin');
-            } else {
-                maybePromptDraft('publish');
-            }
         } else if (view === 'admin') {
             document.getElementById('view-admin').classList.add('active');
             loadAdminPanel();
@@ -1480,6 +1473,7 @@
                 if (window.history && window.history.pushState && !/\/delete\/?$/.test(location.pathname)) {
                     try { window.history.pushState({}, '', BASE_PATH + '/delete'); } catch (e) {}
                 }
+                setPmTab(pmTabName);
                 loadDeletePostsPage();
             }
         }
@@ -1487,7 +1481,7 @@
         window.scrollTo(0, 0);
     }
 
-    document.querySelectorAll('.nav-links a').forEach(a => {
+    document.querySelectorAll('.nav-links a[data-view]').forEach(a => {
         a.addEventListener('click', (e) => {
             e.preventDefault();
             const view = a.dataset.view;
@@ -1662,8 +1656,22 @@
     }
 
     // ============================================================
-    //  管理后台
+    //  管理后台（账号资料 / 第三方绑定 / 站点设置 / 成员管理）
     // ============================================================
+    let adminTab = 'account';
+    function setAdminTab(name) {
+        const isSuper = !!(currentUser && currentUser.role === 'super_admin');
+        if ((name === 'site' || name === 'members') && !isSuper) name = 'account';
+        if (['account', 'bind', 'site', 'members'].indexOf(name) === -1) name = 'account';
+        adminTab = name;
+        document.querySelectorAll('#adminTabs button').forEach(b => b.classList.toggle('on', b.getAttribute('data-at') === name));
+        ['account', 'bind', 'site', 'members'].forEach(n => {
+            const el = document.getElementById('ap-pane-' + n);
+            if (el) el.classList.toggle('active', n === name);
+        });
+    }
+    window.setAdminTab = setAdminTab;
+
     async function loadAdminPanel() {
         try {
             const data = await apiFetch('/auth/status');
@@ -1731,6 +1739,7 @@
                     document.getElementById('avatar-preview').style.display = 'block';
                     document.getElementById('avatar-url').value = currentUser.avatar;
                 }
+                setAdminTab(adminTab);
                 if (currentUser.role === 'super_admin') { loadUserList(); loadInviteList(); }
             } else {
                 currentUser = null;
@@ -1749,26 +1758,34 @@
         }
     }
 
-    // 文章管理页里的 admin-only / super-only 面板可见性
-    function applyPostManageRoleUi() {
+    // ============================================================
+    //  文章管理页（发布 / 文章列表 / 危险操作）
+    // ============================================================
+    let pmTabName = 'publish';
+    function setPmTab(name) {
         const isSuper = !!(currentUser && currentUser.role === 'super_admin');
-        document.querySelectorAll('#view-post-delete .super-only').forEach(el => { el.style.display = isSuper ? 'block' : 'none'; });
-        document.querySelectorAll('#view-post-delete .admin-only').forEach(el => { el.style.display = currentUser ? 'block' : 'none'; });
+        if (name === 'danger' && !isSuper) name = 'publish';
+        if (name !== 'publish' && name !== 'list' && name !== 'danger') name = 'publish';
+        pmTabName = name;
+        document.querySelectorAll('#pmTabs button').forEach(b => b.classList.toggle('on', b.getAttribute('data-pm') === name));
+        ['publish', 'list', 'danger'].forEach(n => {
+            const el = document.getElementById('pm-pane-' + n);
+            if (el) el.classList.toggle('active', n === name);
+        });
+        if (name === 'publish') maybePromptDraft('publish');
+        if (name === 'list') renderDeletePostsPage();
     }
-
-    // ============================================================
-    //  文章删除管理页（多选删除）
-    // ============================================================
+    window.setPmTab = setPmTab;
     function openDeletePostsPage() { switchView('post-delete'); }
 
     async function loadDeletePostsPage() {
-        applyPostManageRoleUi();
-        maybePromptDraft('admin');
         const list = document.getElementById('delete-post-list');
         if (list) list.innerHTML = '<div class="empty-tip">加载中...</div>';
         try {
             const data = await apiFetch('/posts');
             posts = data.posts || [];
+            const cnt = document.getElementById('pmCount');
+            if (cnt) cnt.textContent = String(posts.length);
             renderDeletePostsPage();
         } catch (err) {
             if (list) list.innerHTML = '<div class="empty-tip">加载失败：' + escapeHtml(err.message) + '</div>';
@@ -2203,34 +2220,6 @@
         }
     }
 
-    // ============================================================
-    //  快捷发布（管理后台）
-    // ============================================================
-    async function handleAddPost(e) {
-        e.preventDefault();
-        if (!currentUser) { showToast('请先登录', 'error'); return; }
-        const title = document.getElementById('add-title').value.trim();
-        const content = document.getElementById('add-content').value.trim();
-        const cover = document.getElementById('add-cover').value.trim();
-        if (!title || !content) { showToast('标题和内容不能为空', 'error'); return; }
-        try {
-            await apiFetch('/posts', {
-                method: 'POST',
-                body: JSON.stringify({ title, content, cover })
-            });
-            showToast('发布成功', 'success');
-            document.getElementById('add-title').value = '';
-            document.getElementById('add-content').value = '';
-            document.getElementById('add-cover').value = '';
-            clearDraft('admin');
-            draftPromptSig.admin = '';
-            await loadDeletePostsPage();
-            if (currentView === 'home') loadPosts();
-        } catch (err) {
-            showToast('发布失败: ' + err.message, 'error');
-        }
-    }
-
     async function handleDelete(id) {
         if (!confirm('确认删除该文章？')) return;
         try {
@@ -2402,7 +2391,6 @@
     window.handleLogout = handleLogout;
     window.handleUnbindGithub = handleUnbindGithub;
     window.handleUnbindMicrosoft = handleUnbindMicrosoft;
-    window.handleAddPost = handleAddPost;
     window.handleDelete = handleDelete;
     window.openDeletePostsPage = openDeletePostsPage;
     window.toggleSelectAllPosts = toggleSelectAllPosts;
@@ -2425,7 +2413,6 @@
     window.handlePublish = handlePublish;
     window.insertImage = insertImage;
     window.saveDraft = saveDraft;
-    window.saveAdminDraft = saveAdminDraft;
     window.useDraft = useDraft;
     window.deleteDraft = deleteDraft;
     window.closeDraftPrompt = closeDraftPrompt;
