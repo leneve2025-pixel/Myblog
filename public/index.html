@@ -518,6 +518,13 @@
         .attach-dl { font-size: 12.5px; font-weight: 600; color: var(--primary); flex: none; }
         .attach-item:hover { border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
         .attach-chip.uploading { color: var(--text-secondary); font-size: 13px; }
+        .uprogress { display: none; margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--surface-solid); border: 1px solid var(--border); }
+        .uprogress.show { display: block; }
+        .up-track { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+        .up-bar { height: 100%; width: 0%; border-radius: 999px; background: var(--primary); transition: width .25s ease; }
+        .uprogress.indeterminate .up-bar { width: 35%; animation: up-slide 1.3s ease-in-out infinite; }
+        @keyframes up-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+        .up-text { margin-top: 8px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
         .attachments { margin: 6px 0 24px; display: flex; flex-direction: column; gap: 8px; }
         .attachments h4 { margin: 0 0 4px; font-size: 15px; }
         .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
@@ -942,6 +949,10 @@
                         <span class="hint-text" id="attach-hint">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB</span>
                     </div>
                     <div id="attach-list" class="attach-list"></div>
+                    <div class="uprogress" id="upload-progress">
+                        <div class="up-track"><div class="up-bar" id="upload-progress-bar"></div></div>
+                        <div class="up-text" id="upload-progress-text"></div>
+                    </div>
                 </div>
                 <div style="margin-top:16px;">
                     <button id="publish-btn" class="btn" onclick="handlePublish()">
@@ -1557,7 +1568,7 @@
     });
 
     // ============================================================
-    //  附件上传（上传即压缩为 7z，最高压缩率）
+    //  附件上传（上传即压缩为 7z，最高压缩率；带上传进度条）
     // ============================================================
     document.getElementById('file-upload').addEventListener('change', async function(e) {
         const f = this.files[0];
@@ -1568,19 +1579,67 @@
             return;
         }
         const box = document.getElementById('attach-list');
-        if (box) box.innerHTML = '<div class="attach-chip uploading">正在压缩并上传（7z LZMA2）：' + escapeHtml(f.name) + '（' + fmtSize(f.size) + '）… 大文件需要较长时间，请勿关闭页面</div>';
+        const progEl = document.getElementById('upload-progress');
+        const progBar = document.getElementById('upload-progress-bar');
+        const progText = document.getElementById('upload-progress-text');
+        if (box) box.innerHTML = '<div class="attach-chip uploading">正在上传：' + escapeHtml(f.name) + '（' + fmtSize(f.size) + '）… 请勿关闭页面</div>';
+        let stageBase = '正在上传到服务器…';
+        let indeterminate = false;
+        let curPct = 0;
+        const t0 = Date.now();
+        const paint = () => {
+            if (!progEl) return;
+            progEl.classList.add('show');
+            progEl.classList.toggle('indeterminate', indeterminate);
+            if (!indeterminate && progBar) progBar.style.width = Math.max(2, Math.min(100, curPct)) + '%';
+            const sec = Math.floor((Date.now() - t0) / 1000);
+            if (progText) progText.textContent = stageBase + (sec >= 2 ? ' · 已用时 ' + sec + 's' : '');
+        };
+        const timer = setInterval(paint, 500);
+        const stopProgress = () => {
+            clearInterval(timer);
+            if (progEl) { progEl.classList.remove('show'); progEl.classList.remove('indeterminate'); }
+            if (progBar) progBar.style.width = '0%';
+        };
+        paint();
         try {
             const fd = new FormData();
             fd.append('file', f);
-            const res = await fetch(API_BASE + '/files', { method: 'POST', body: fd });
-            const data = await res.json();
-            if (!data.success) throw new Error(data.error || '上传失败');
+            const data = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', API_BASE + '/files', true);
+                xhr.withCredentials = true;
+                xhr.upload.onprogress = (ev) => {
+                    if (ev.lengthComputable && ev.total > 0) {
+                        curPct = Math.round(ev.loaded / ev.total * 100);
+                        stageBase = '正在上传到服务器… ' + curPct + '%（' + fmtSize(ev.loaded) + ' / ' + fmtSize(ev.total) + '）';
+                        paint();
+                    }
+                };
+                xhr.upload.onload = () => {
+                    indeterminate = true;
+                    curPct = 100;
+                    stageBase = '文件已送达服务器，正在压缩（7z 最高压缩率）并上传蓝奏云：' + f.name + '（' + fmtSize(f.size) + '）… 约需几十秒到几分钟，请耐心等待';
+                    paint();
+                };
+                xhr.onload = () => {
+                    let d = null;
+                    try { d = JSON.parse(xhr.responseText); } catch (err) {}
+                    if (xhr.status >= 200 && xhr.status < 300 && d && d.success) resolve(d);
+                    else reject(new Error((d && d.error) || ('上传失败（HTTP ' + xhr.status + '）')));
+                };
+                xhr.onerror = () => reject(new Error('网络错误，上传中断'));
+                xhr.ontimeout = () => reject(new Error('上传超时'));
+                xhr.send(fd);
+            });
+            stopProgress();
             pendingFiles.push(data.file);
             renderAttachList();
             showToast((data.file.storage === 'lanzou' ? '已压缩并上传到蓝奏云：' : '已压缩为 7z 并上传：') + data.file.archiveName + '（' + fmtSize(data.file.size) + ' → ' + fmtSize(data.file.archiveSize) + '）', 'success');
         } catch (err) {
+            stopProgress();
             renderAttachList();
-            showToast('上传失败: ' + err.message, 'error');
+            showToast('上传失败: ' + (err && err.message || err), 'error');
         }
         this.value = '';
     });
