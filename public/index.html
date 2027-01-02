@@ -504,6 +504,22 @@
         .login-card .field { margin-bottom: 14px; }
         .login-btn { width: 100%; }
         .detail-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+        .attach-box { margin-top: 16px; padding: 14px; border-radius: var(--radius-md); background: var(--surface-hover); border: 1px solid var(--border); }
+        .attach-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .attach-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+        .attach-list:empty { display: none; }
+        .attach-chip, .attach-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-solid); border: 1px solid var(--border); color: var(--text-primary); text-decoration: none; }
+        .attach-info { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+        .attach-info b { font-size: 13.5px; font-weight: 600; word-break: break-all; }
+        .attach-info small { font-size: 12px; color: var(--text-secondary); }
+        .attach-ic { font-size: 18px; flex: none; }
+        .attach-del { border: 0; background: transparent; color: var(--text-secondary); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; font-family: inherit; }
+        .attach-del:hover { color: var(--error); }
+        .attach-dl { font-size: 12.5px; font-weight: 600; color: var(--primary); flex: none; }
+        .attach-item:hover { border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
+        .attach-chip.uploading { color: var(--text-secondary); font-size: 13px; }
+        .attachments { margin: 6px 0 24px; display: flex; flex-direction: column; gap: 8px; }
+        .attachments h4 { margin: 0 0 4px; font-size: 15px; }
         .delete-post-check { width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
         .invite-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; letter-spacing: .04em; font-size: 14.5px; word-break: break-all; }
         .draft-mask { display: none; position: fixed; inset: 0; z-index: 200; background: var(--scrim); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 18px; }
@@ -916,6 +932,17 @@
                     <span class="hint-text" style="margin-left:10px;">正文支持 Markdown 语法：![]() 图片、[文字](链接)、**加粗**、# 标题</span>
                 </div>
                 <textarea class="field" id="pub-content" placeholder="正文内容…" style="min-height:220px;" oninput="saveDraft()"></textarea>
+                <div class="attach-box">
+                    <div class="attach-head">
+                        <label class="file-input-label">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                            上传附件
+                            <input type="file" id="file-upload" style="display:none;" />
+                        </label>
+                        <span class="hint-text">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件 ≤ 40MB</span>
+                    </div>
+                    <div id="attach-list" class="attach-list"></div>
+                </div>
                 <div style="margin-top:16px;">
                     <button id="publish-btn" class="btn" onclick="handlePublish()">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-11 11"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
@@ -1065,6 +1092,39 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || '请求失败');
         return data;
+    }
+
+    function fmtSize(n) {
+        const v = Number(n) || 0;
+        if (v < 1024) return v + ' B';
+        if (v < 1024 * 1024) return (v / 1024).toFixed(1) + ' KB';
+        return (v / 1024 / 1024).toFixed(2) + ' MB';
+    }
+
+    let pendingFiles = [];
+
+    function renderAttachList() {
+        const box = document.getElementById('attach-list');
+        if (!box) return;
+        box.innerHTML = pendingFiles.map(f => `
+            <div class="attach-chip">
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.archiveName || ((f.name || 'file') + '.7z'))}</b><small>${escapeHtml(f.name || '')} · ${fmtSize(f.size)} → ${fmtSize(f.archiveSize)}（7z 压缩包）</small></span>
+                <button class="attach-del" title="移除附件" onclick="removeAttachment('${f.id}')">×</button>
+            </div>`).join('');
+    }
+
+    function renderAttachments(files) {
+        if (!Array.isArray(files) || !files.length) return '';
+        return `<div class="attachments">
+            <h4>附件（已压缩为 7z，点击下载压缩包）</h4>
+            ${files.map(f => `
+            <a class="attach-item" href="${API_BASE}/files/${encodeURIComponent(f.id)}" download>
+                <span class="attach-ic">📦</span>
+                <span class="attach-info"><b>${escapeHtml(f.archiveName || ((f.name || 'file') + '.7z'))}</b><small>${escapeHtml(f.name || '')} · 原 ${fmtSize(f.size)} → 压缩后 ${fmtSize(f.archiveSize)}</small></span>
+                <span class="attach-dl">下载</span>
+            </a>`).join('')}
+        </div>`;
     }
 
     function formatDate(ts) {
@@ -1358,6 +1418,7 @@
                 </div>
                 ${post.cover ? `<img class="detail-cover" src="${escapeHtml(resolveAsset(post.cover))}" alt="封面" />` : ''}
                 <div class="detail-content">${renderContent(post.content)}</div>
+                ${renderAttachments(post.files)}
             `;
             renderComments(post);
             window._currentPostId = realId;
@@ -1491,6 +1552,35 @@
                 switchView(view);
             }
         });
+    });
+
+    // ============================================================
+    //  附件上传（上传即压缩为 7z，最高压缩率）
+    // ============================================================
+    document.getElementById('file-upload').addEventListener('change', async function(e) {
+        const f = this.files[0];
+        if (!f) return;
+        if (f.size > 40 * 1024 * 1024) {
+            showToast('文件不能超过 40MB', 'error');
+            this.value = '';
+            return;
+        }
+        const box = document.getElementById('attach-list');
+        if (box) box.innerHTML = '<div class="attach-chip uploading">正在压缩并上传（7z LZMA2）：' + escapeHtml(f.name) + ' …</div>';
+        try {
+            const fd = new FormData();
+            fd.append('file', f);
+            const res = await fetch(API_BASE + '/files', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!data.success) throw new Error(data.error || '上传失败');
+            pendingFiles.push(data.file);
+            renderAttachList();
+            showToast('已压缩为 7z 并上传：' + data.file.archiveName + '（' + fmtSize(data.file.size) + ' → ' + fmtSize(data.file.archiveSize) + '）', 'success');
+        } catch (err) {
+            renderAttachList();
+            showToast('上传失败: ' + err.message, 'error');
+        }
+        this.value = '';
     });
 
     // ============================================================
@@ -1628,7 +1718,7 @@
         try {
             const data = await apiFetch('/posts', {
                 method: 'POST',
-                body: JSON.stringify({ title, content, cover })
+                body: JSON.stringify({ title, content, cover, files: pendingFiles.map(f => f.id) })
             });
 
             if (data.url) {
@@ -1646,6 +1736,8 @@
             document.getElementById('pub-content').value = '';
             document.getElementById('pub-cover-url').value = '';
             document.getElementById('cover-preview').style.display = 'none';
+            pendingFiles = [];
+            renderAttachList();
             clearDraft('publish');
             draftPromptSig.publish = '';
             if (currentView === 'home') loadPosts();
@@ -2411,6 +2503,7 @@
     window.deleteComment = deleteComment;
     window.switchView = switchView;
     window.handlePublish = handlePublish;
+    window.removeAttachment = function (id) { pendingFiles = pendingFiles.filter(f => f.id !== id); renderAttachList(); };
     window.insertImage = insertImage;
     window.saveDraft = saveDraft;
     window.useDraft = useDraft;

@@ -12,6 +12,9 @@ const bodyParser = require('body-parser');
 const crypto = require('crypto');
 const multer = require('multer');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -472,6 +475,125 @@ app.get('/uploads/:name', async (req, res) => {
         if (isNotFound(err)) return res.status(404).json({ error: '图片不存在' });
         console.error('读取图片错误:', err.message);
         res.status(500).json({ error: '读取图片失败' });
+    }
+});
+
+// ---------- 附件上传：自动压缩为 7z（LZMA2，最高压缩率），下载得到压缩包 ----------
+const FILES_META_PATH = 'uploads/files.json';
+const ARCHIVE_DIR = 'uploads/files/';
+const fileUpload = multer({ storage, limits: { fileSize: 40 * 1024 * 1024 } });
+
+function get7zaPath() {
+    try { return require('7zip-bin').path7za; } catch (e) { return '7za'; }
+}
+
+function run7za(args) {
+    return new Promise((resolve, reject) => {
+        let child;
+        try {
+            child = spawn(get7zaPath(), args, { windowsHide: true });
+        } catch (e) { return reject(e); }
+        let err = '';
+        child.stderr.on('data', d => { err += d.toString(); });
+        child.on('error', reject);
+        child.on('close', code => {
+            if (code === 0) resolve();
+            else reject(new Error(err.trim().slice(0, 200) || ('7z 退出码 ' + code)));
+        });
+    });
+}
+
+async function getFilesMeta() {
+    try {
+        const raw = await readRemote(FILES_META_PATH);
+        if (!raw) return {};
+        const obj = JSON.parse(raw);
+        return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+    } catch (e) { return {}; }
+}
+
+async function saveFilesMeta(meta) {
+    await writeRemote(FILES_META_PATH, JSON.stringify(meta, null, 2));
+}
+
+// multer/busboy 默认按 latin1 解析文件名，这里尽量还原成 UTF-8（中文名不乱码）
+function fixUploadName(name) {
+    const raw = String(name || '');
+    try {
+        const utf8 = Buffer.from(raw, 'latin1').toString('utf8');
+        if (!utf8.includes('�')) return utf8;
+    } catch (e) {}
+    return raw;
+}
+
+function safeArchiveName(name) {
+    const clean = String(name || 'file')
+        .replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    return clean || 'file';
+}
+
+// 上传附件：任何类型文件 → 7z(LZMA2, -mx=9) → 存 GitHub；返回元数据
+app.post('/api/files', isAdmin, fileUpload.single('file'), async (req, res) => {
+    const tmpBase = path.join(os.tmpdir(), 'myblog-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
+    const inFile = tmpBase + '.in';
+    const outFile = tmpBase + '.7z';
+    try {
+        if (!req.file) return res.status(400).json({ error: '未上传文件' });
+        const origName = fixUploadName(req.file.originalname || 'file').slice(0, 120);
+        await fs.promises.writeFile(inFile, req.file.buffer);
+        // -mx=9（极限）+ LZMA2 + solid = 7z 最高压缩率
+        await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
+        const archive = await fs.promises.readFile(outFile);
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        await writeRemoteBuffer(ARCHIVE_DIR + id + '.7z', archive, '上传附件(7z): ' + origName);
+        const entry = {
+            id,
+            name: origName,
+            archiveName: safeArchiveName(origName) + '.7z',
+            size: req.file.size,
+            archiveSize: archive.length,
+            format: '7z',
+            createdAt: Date.now(),
+            uploader: req.user.username
+        };
+        const meta = await getFilesMeta();
+        meta[id] = entry;
+        await saveFilesMeta(meta);
+        res.json({ success: true, file: entry, url: '/api/files/' + id });
+    } catch (err) {
+        console.error('附件上传错误:', err.message);
+        res.status(500).json({ error: '上传失败: ' + err.message });
+    } finally {
+        try { await fs.promises.unlink(inFile); } catch (e) {}
+        try { await fs.promises.unlink(outFile); } catch (e) {}
+    }
+});
+
+// 下载附件：始终返回压缩包（.7z），浏览器按附件下载
+app.get('/api/files/:id', async (req, res) => {
+    try {
+        const id = String(req.params.id || '');
+        if (!/^[a-z0-9]{6,20}$/.test(id)) return res.status(400).json({ error: '非法附件 ID' });
+        const meta = await getFilesMeta();
+        const entry = meta[id];
+        if (!entry) return res.status(404).json({ error: '附件不存在' });
+        const buf = await readRemoteBuffer(ARCHIVE_DIR + id + '.7z');
+        if (!buf) return res.status(404).json({ error: '附件不存在' });
+        const archiveName = entry.archiveName || (safeArchiveName(entry.name) + '.7z');
+        res.setHeader('Content-Type', 'application/x-7z-compressed');
+        res.setHeader('Content-Length', buf.length);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        if (req.query.dl !== '0') {
+            res.setHeader('Content-Disposition', "attachment; filename=\"file.7z\"; filename*=UTF-8''" + encodeURIComponent(archiveName));
+        }
+        res.send(buf);
+    } catch (err) {
+        if (isNotFound(err)) return res.status(404).json({ error: '附件不存在' });
+        console.error('读取附件错误:', err.message);
+        res.status(500).json({ error: '读取附件失败' });
     }
 });
 
@@ -1287,6 +1409,16 @@ app.post('/api/posts', isAdmin, async (req, res) => {
     try {
         const { title, content, cover } = req.body;
         if (!title || !content) return res.status(400).json({ error: '标题和内容不能为空' });
+        let files = [];
+        if (Array.isArray(req.body.files) && req.body.files.length) {
+            const meta = await getFilesMeta();
+            files = req.body.files.slice(0, 10).map(x => {
+                const id = String(x && x.id ? x.id : x);
+                const m = meta[id];
+                if (!m) return null;
+                return { id: m.id, name: m.name, archiveName: m.archiveName, size: m.size, archiveSize: m.archiveSize, format: m.format || '7z' };
+            }).filter(Boolean);
+        }
         const id = generateId(title, content);
         const index = await getIndex();
         if (index.posts.find(p => p.id === id)) {
@@ -1295,6 +1427,7 @@ app.post('/api/posts', isAdmin, async (req, res) => {
         const newPost = {
             id, title, content,
             cover: cover || '',
+            files,
             createdAt: Date.now(),
             views: 0,
             author: req.user.username,
