@@ -27,6 +27,10 @@ const CONFIG = {
     GITHUB_REPO: process.env.GITHUB_REPO || 'leneve2025-pixel/Myblogdata',
     GITHUB_BRANCH: process.env.GITHUB_BRANCH || 'main',
     GITHUB_DATA_PREFIX: process.env.GITHUB_DATA_PREFIX || '',
+    // 数据存储模式：github（GitHub 数据仓库）或 local（电脑上的本地存储服务 storage-server.js）
+    STORAGE_MODE: (process.env.STORAGE_MODE || 'github').toLowerCase(),
+    LOCAL_STORAGE_URL: (process.env.LOCAL_STORAGE_URL || process.env.STORAGE_URL || '').replace(/\/+$/, ''),
+    LOCAL_STORAGE_TOKEN: process.env.STORAGE_TOKEN || process.env.LOCAL_STORAGE_TOKEN || '',
     // 附件存储：github（默认，压缩包分片写入数据仓库）或 lanzou（压缩后上传蓝奏云，需 <100MB）
     FILE_STORAGE: (process.env.FILE_STORAGE || 'github').toLowerCase(),
     LANZOU_COOKIE: process.env.LANZOU_COOKIE || '',
@@ -49,14 +53,23 @@ const CONFIG = {
     CACHE_TTL: 300
 };
 
-if (!CONFIG.GITHUB_TOKEN) {
-    console.error('❌ 缺少 GITHUB_TOKEN：请在环境变量中设置有 repo 权限的 GitHub Token');
-    process.exit(1);
-}
-const GH_OWNER = CONFIG.GITHUB_REPO.split('/')[0];
-const GH_REPO = CONFIG.GITHUB_REPO.split('/')[1];
-if (!GH_OWNER || !GH_REPO) {
-    console.error('❌ GITHUB_REPO 格式应为 owner/repo，当前：' + CONFIG.GITHUB_REPO);
+// 数据存储模式：github（默认）| local（电脑存储）
+const STORAGE_MODE = CONFIG.STORAGE_MODE === 'local' ? 'local' : 'github';
+let GH_OWNER = '';
+let GH_REPO = '';
+if (STORAGE_MODE === 'github') {
+    if (!CONFIG.GITHUB_TOKEN) {
+        console.error('❌ 缺少 GITHUB_TOKEN：请在环境变量中设置有 repo 权限的 GitHub Token（或设 STORAGE_MODE=local 使用电脑存储）');
+        process.exit(1);
+    }
+    GH_OWNER = CONFIG.GITHUB_REPO.split('/')[0];
+    GH_REPO = CONFIG.GITHUB_REPO.split('/')[1];
+    if (!GH_OWNER || !GH_REPO) {
+        console.error('❌ GITHUB_REPO 格式应为 owner/repo，当前：' + CONFIG.GITHUB_REPO);
+        process.exit(1);
+    }
+} else if (!CONFIG.LOCAL_STORAGE_URL) {
+    console.error('❌ STORAGE_MODE=local 时需要设置 LOCAL_STORAGE_URL（例如 http://bj.2.frp.one:36175）');
     process.exit(1);
 }
 const GH_BRANCH = CONFIG.GITHUB_BRANCH;
@@ -117,6 +130,96 @@ function isNotFound(err) {
     return /no such file|not exist|enoent|eof/i.test(String(err.message || ''));
 }
 
+// ============================================================
+//  本地存储层（STORAGE_MODE=local，对接电脑上的 storage-server.js）
+//  GET/PUT/DELETE {LOCAL_STORAGE_URL}/api/file/<rel>，GET /api/list?dir=
+//  鉴权：Authorization: Bearer ${STORAGE_TOKEN}
+//  LOCAL_STORAGE_HOST_HEADER：可选，覆盖请求里的 Host 头（frp 隧道域名被 HTTP 拦截时用）
+// ============================================================
+const LOCAL_HOST_HEADER = process.env.LOCAL_STORAGE_HOST_HEADER || '';
+function localAuthHeaders(extra) {
+    return Object.assign({
+        'Authorization': 'Bearer ' + CONFIG.LOCAL_STORAGE_TOKEN,
+        'X-Storage-Token': CONFIG.LOCAL_STORAGE_TOKEN
+    }, extra || {});
+}
+function localError(message, status) {
+    const err = new Error(message);
+    err.status = status || 502;
+    return err;
+}
+// 用 Node http/https 发请求（可自定义 Host 头；fetch 不允许改 Host）
+function localRequest(method, pathname, opts) {
+    const o = opts || {};
+    return new Promise((resolve, reject) => {
+        let u;
+        try { u = new URL(CONFIG.LOCAL_STORAGE_URL.replace(/\/+$/, '') + pathname); }
+        catch (e) { return reject(localError('LOCAL_STORAGE_URL 无效', 500)); }
+        const mod = u.protocol === 'https:' ? require('https') : require('http');
+        const headers = localAuthHeaders(o.headers || {});
+        if (LOCAL_HOST_HEADER) headers['Host'] = LOCAL_HOST_HEADER;
+        const body = o.body || null;
+        if (body) headers['Content-Length'] = body.length;
+        const req = mod.request({
+            protocol: u.protocol,
+            hostname: u.hostname,
+            port: u.port || (u.protocol === 'https:' ? 443 : 80),
+            path: u.pathname + u.search,
+            method,
+            headers
+        }, (res) => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks) }));
+            res.on('error', reject);
+        });
+        req.on('error', reject);
+        if (o.timeoutMs) req.setTimeout(o.timeoutMs, () => req.destroy(new Error('本地存储请求超时')));
+        if (body) req.write(body);
+        req.end();
+    });
+}
+function localFileUrl(rel) {
+    return '/api/file/' + String(rel).split('/').map(encodeURIComponent).join('/');
+}
+async function localReadBuffer(rel) {
+    const r = await localRequest('GET', localFileUrl(rel), { timeoutMs: 10 * 60 * 1000 });
+    if (r.status === 404) return null;
+    if (r.status < 200 || r.status >= 300) throw localError('本地存储读取失败 (' + r.status + ')', r.status);
+    return r.body;
+}
+async function localWriteBuffer(rel, buffer) {
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const r = await localRequest('PUT', localFileUrl(rel), {
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body: buffer,
+                timeoutMs: 15 * 60 * 1000
+            });
+            if (r.status < 200 || r.status >= 300) throw localError('本地存储写入失败 (' + r.status + ')', r.status);
+            return;
+        } catch (err) {
+            lastErr = err;
+            if (attempt < 2) await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+        }
+    }
+    throw lastErr;
+}
+async function localDelete(rel) {
+    const r = await localRequest('DELETE', localFileUrl(rel), { timeoutMs: 60 * 1000 });
+    if (r.status === 404) return;
+    if (r.status < 200 || r.status >= 300) throw localError('本地存储删除失败 (' + r.status + ')', r.status);
+}
+async function localList(dir) {
+    const r = await localRequest('GET', '/api/list?dir=' + encodeURIComponent(dir || ''), { timeoutMs: 60 * 1000 });
+    if (r.status === 404) return [];
+    if (r.status < 200 || r.status >= 300) throw localError('本地存储列目录失败 (' + r.status + ')', r.status);
+    let data = null;
+    try { data = JSON.parse(r.body.toString('utf8')); } catch (e) {}
+    return data && Array.isArray(data.files) ? data.files : [];
+}
+
 // 读取文本（不存在返回 null）
 async function readRemote(rel) {
     const buf = await readRemoteBuffer(rel);
@@ -124,6 +227,7 @@ async function readRemote(rel) {
 }
 
 async function readRemoteBuffer(rel) {
+    if (STORAGE_MODE === 'local') return localReadBuffer(rel);
     const res = await ghFetch('/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + ghUrlPath(rel) + '?ref=' + encodeURIComponent(GH_BRANCH), { accept: 'application/vnd.github.raw' });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error('GitHub 读取失败 (' + res.status + ')');
@@ -132,6 +236,7 @@ async function readRemoteBuffer(rel) {
 
 // 写入（Git Data API：blob → tree → commit → 更新 ref；支持二进制与较大文件）
 async function writeRemoteBuffer(rel, buffer, message) {
+    if (STORAGE_MODE === 'local') return localWriteBuffer(rel, buffer);
     const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
     const filePath = (GH_PREFIX + rel);
     const blob = await ghJson(repoBase + '/git/blobs', {
@@ -168,6 +273,10 @@ async function writeRemoteBuffer(rel, buffer, message) {
 
 // 批量写入（一次提交多个文件，减少提交次数；用于大压缩包分片）
 async function writeManyRemoteBuffers(files, message) {
+    if (STORAGE_MODE === 'local') {
+        for (const f of files) await localWriteBuffer(f.rel, f.buffer);
+        return;
+    }
     const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
     const entries = [];
     for (const f of files) {
@@ -208,6 +317,7 @@ async function writeRemote(rel, content, message) {
 
 // 删除（不存在则忽略）
 async function deleteRemote(rel) {
+    if (STORAGE_MODE === 'local') return localDelete(rel);
     const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
     const enc = ghUrlPath(rel);
     let info;
@@ -230,6 +340,7 @@ async function deleteRemote(rel) {
 
 // 列出目录下文件名（不存在返回 []）
 async function listRemote(relDir) {
+    if (STORAGE_MODE === 'local') return localList(relDir);
     const repoBase = '/repos/' + GH_OWNER + '/' + GH_REPO;
     let data;
     try {
@@ -434,7 +545,7 @@ async function initStorage(retries = 3) {
             }
             const config = await getConfig();
             await saveConfig(config);
-            console.log(`✅ GitHub 存储初始化完成（${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH}）`);
+            console.log(STORAGE_MODE === 'local' ? `✅ 本地存储初始化完成（${CONFIG.LOCAL_STORAGE_URL}）` : `✅ GitHub 存储初始化完成（${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH}）`);
             return;
         } catch (err) {
             console.error(`❌ 初始化尝试 ${i + 1}/${retries} 失败:`, err.message);
@@ -908,7 +1019,15 @@ async function isSuperAdmin(req, res, next) {
 // ============================================================
 
 // ---------- 健康检查 ----------
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+    if (STORAGE_MODE === 'local') {
+        let reachable = false;
+        try {
+            const r = await localRequest('GET', '/health', { timeoutMs: 5000 });
+            reachable = r.status === 200;
+        } catch (e) {}
+        return res.json({ ok: true, storage: 'local', localUrl: CONFIG.LOCAL_STORAGE_URL, localReachable: reachable, fileStorage: FILE_STORAGE });
+    }
     res.json({ ok: true, storage: 'github', repo: CONFIG.GITHUB_REPO, branch: CONFIG.GITHUB_BRANCH, fileStorage: FILE_STORAGE });
 });
 
@@ -1888,5 +2007,5 @@ app.get('/' + INDEXNOW_KEY + '.txt', (req, res) => {
 // ---------- 启动 ----------
 app.listen(PORT, () => {
     console.log(`博客服务已启动: http://localhost:${PORT}`);
-    console.log(`数据存储: GitHub(${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH})`);
+    console.log(STORAGE_MODE === 'local' ? `数据存储: 电脑本地(${CONFIG.LOCAL_STORAGE_URL})` : `数据存储: GitHub(${CONFIG.GITHUB_REPO}@${CONFIG.GITHUB_BRANCH})`);
 });
