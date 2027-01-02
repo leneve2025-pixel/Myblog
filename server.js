@@ -27,6 +27,13 @@ const CONFIG = {
     GITHUB_REPO: process.env.GITHUB_REPO || 'leneve2025-pixel/Myblogdata',
     GITHUB_BRANCH: process.env.GITHUB_BRANCH || 'main',
     GITHUB_DATA_PREFIX: process.env.GITHUB_DATA_PREFIX || '',
+    // 附件存储：github（默认，压缩包分片写入数据仓库）或 lanzou（压缩后上传蓝奏云，需 <100MB）
+    FILE_STORAGE: (process.env.FILE_STORAGE || 'github').toLowerCase(),
+    LANZOU_COOKIE: process.env.LANZOU_COOKIE || '',
+    LANZOU_FOLDER_ID: process.env.LANZOU_FOLDER_ID || '-1',
+    LANZOU_SHARE_DOMAIN: process.env.LANZOU_SHARE_DOMAIN || '',
+    LANZOU_API_BASE: process.env.LANZOU_API_BASE || 'https://pc.woozooo.com',
+    LANZOU_MAX_MB: Number(process.env.LANZOU_MAX_MB || 100),
     SUPER_ADMIN: {
         username: process.env.SUPER_ADMIN_USER || 'xiaohai',
         password: process.env.SUPER_ADMIN_PASS || '114514'
@@ -53,6 +60,9 @@ if (!GH_OWNER || !GH_REPO) {
     process.exit(1);
 }
 const GH_BRANCH = CONFIG.GITHUB_BRANCH;
+const FILE_STORAGE = CONFIG.FILE_STORAGE === 'lanzou' ? 'lanzou' : 'github';
+const LANZOU_MAX_ARCHIVE_BYTES = Math.max(1, Math.floor(CONFIG.LANZOU_MAX_MB || 100)) * 1024 * 1024;
+const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const GH_PREFIX = CONFIG.GITHUB_DATA_PREFIX ? CONFIG.GITHUB_DATA_PREFIX.replace(/^\/+|\/+$/g, '') + '/' : '';
 
 // GitHub 登录（OAuth）配置
@@ -514,6 +524,127 @@ app.get('/uploads/:name', async (req, res) => {
     }
 });
 
+// ============================================================
+//  蓝奏云存储（FILE_STORAGE=lanzou）
+//  附件先自动压缩为 7z；压缩包需小于 100MB（蓝奏云免费版单文件上限），
+//  然后通过蓝奏云网页接口（非官方）上传，下载时 302 跳转到蓝奏云分享页。
+//  需要环境变量 LANZOU_COOKIE：登录蓝奏云后浏览器里的 Cookie，形如
+//    ylogin=...; phpdisk_info=...; PHPSESSID=...
+//  可选：LANZOU_FOLDER_ID（默认 -1 根目录）、LANZOU_SHARE_DOMAIN（分享页域名，默认 https://www.lanzouo.com）
+//  注意：接口为网页端非官方接口，可能随蓝奏云改版失效；Cookie 过期后需重新获取。
+// ============================================================
+function lanzouBase() {
+    return String(CONFIG.LANZOU_API_BASE || 'https://pc.woozooo.com').replace(/\/+$/, '');
+}
+
+function lanzouError(message, status) {
+    const err = new Error(message);
+    err.status = status || 502;
+    return err;
+}
+
+function lanzouHeaders(extra) {
+    return Object.assign({
+        'Cookie': CONFIG.LANZOU_COOKIE,
+        'User-Agent': UA_DESKTOP,
+        'Referer': 'https://pc.woozooo.com/mydisk.php',
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'X-Requested-With': 'XMLHttpRequest'
+    }, extra || {});
+}
+
+async function lanzouApiPost(pathname, fields) {
+    const res = await fetch(lanzouBase() + pathname, {
+        method: 'POST',
+        headers: lanzouHeaders({ 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }),
+        body: new URLSearchParams(fields).toString(),
+        signal: AbortSignal.timeout(60 * 1000)
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) {}
+    if (!data) throw lanzouError('蓝奏云接口返回异常（HTTP ' + res.status + '）：' + text.replace(/\s+/g, ' ').slice(0, 140));
+    return data;
+}
+
+// 流式 multipart 上传到 /fileup.php（task=1），返回蓝奏云文件 id
+function lanzouUploadRaw(filePath, fileName, folderId) {
+    return new Promise((resolve, reject) => {
+        const target = new URL(lanzouBase() + '/fileup.php');
+        const boundary = '----myblog' + crypto.randomBytes(12).toString('hex');
+        const safeName = String(fileName).replace(/["\r\n\\]/g, '_');
+        const fields = [
+            ['task', '1'],
+            ['vie', '2'],
+            ['ve', '2'],
+            ['id', 'WU_FILE_0'],
+            ['folder_id_bb_n', String(folderId)],
+            ['name', safeName]
+        ];
+        let head = '';
+        for (const [k, v] of fields) {
+            head += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + v + '\r\n';
+        }
+        head += '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + safeName + '"\r\nContent-Type: application/octet-stream\r\n\r\n';
+        const tail = '\r\n--' + boundary + '--\r\n';
+        const headBuf = Buffer.from(head, 'utf8');
+        const tailBuf = Buffer.from(tail, 'utf8');
+        const fileSize = fs.statSync(filePath).size;
+        const total = headBuf.length + fileSize + tailBuf.length;
+        const mod = target.protocol === 'http:' ? require('http') : require('https');
+        const req = mod.request(target, {
+            method: 'POST',
+            headers: lanzouHeaders({
+                'Content-Type': 'multipart/form-data; boundary=' + boundary,
+                'Content-Length': total
+            })
+        }, (res) => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => {
+                const text = Buffer.concat(chunks).toString('utf8');
+                let data = null;
+                try { data = JSON.parse(text); } catch (e) {}
+                if (!data) return reject(lanzouError('蓝奏云上传返回异常（HTTP ' + res.statusCode + '）：' + text.replace(/\s+/g, ' ').slice(0, 140)));
+                if (Number(data.zt) !== 1) {
+                    const info = typeof data.info === 'string' ? data.info : (typeof data.text === 'string' ? data.text : JSON.stringify(data.info || data.text || data).slice(0, 160));
+                    return reject(lanzouError('蓝奏云上传失败：' + info));
+                }
+                const first = Array.isArray(data.text) ? data.text[0] : null;
+                const id = first && (first.id || first.file_id || first.f_id);
+                if (!id) return reject(lanzouError('蓝奏云未返回文件 ID：' + text.slice(0, 140)));
+                resolve({ id: String(id) });
+            });
+        });
+        req.setTimeout(20 * 60 * 1000, () => req.destroy(new Error('蓝奏云上传超时')));
+        req.on('error', reject);
+        const bodyStream = require('stream').Readable.from((async function* () {
+            yield headBuf;
+            for await (const chunk of fs.createReadStream(filePath)) yield chunk;
+            yield tailBuf;
+        })());
+        require('stream/promises').pipeline(bodyStream, req).catch(reject);
+    });
+}
+
+// 取蓝奏云分享页地址（失败时退回配置的分享域名 + 文件 id）
+async function lanzouShareUrlOf(fileId) {
+    let shareUrl = '';
+    try {
+        const data = await lanzouApiPost('/doupload.php', { task: '22', file_id: String(fileId) });
+        const info = (data && (data.info || data)) || {};
+        const dom = info.is_newd || info.dom || '';
+        const fid = info.f_id || info.id || '';
+        if (dom && fid) shareUrl = String(dom).replace(/\/+$/, '') + '/' + fid;
+    } catch (e) { /* 回退 */ }
+    if (!shareUrl) {
+        const dom = String(CONFIG.LANZOU_SHARE_DOMAIN || 'https://www.lanzouo.com').replace(/\/+$/, '');
+        shareUrl = dom + '/' + fileId;
+    }
+    return shareUrl;
+}
+
 // ---------- 附件上传：单个文件需小于 550MB；自动压缩为 7z（LZMA2 最高压缩率），下载得到压缩包 ----------
 const FILES_META_PATH = 'uploads/files.json';
 const ARCHIVE_DIR = 'uploads/files/';
@@ -624,6 +755,35 @@ app.post('/api/files', isAdmin, (req, res, next) => {
         await run7za(['a', '-t7z', '-mx=9', '-m0=lzma2', '-md=16m', '-mmt=1', '-ms=on', '-bd', '-y', '-bso0', '-bsp0', outFile, inFile]);
         const archiveSize = (await fs.promises.stat(outFile)).size;
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        if (FILE_STORAGE === 'lanzou') {
+            const archiveName = safeArchiveName(origName) + '.7z';
+            if (!CONFIG.LANZOU_COOKIE) {
+                throw lanzouError('服务端未配置蓝奏云登录 Cookie（环境变量 LANZOU_COOKIE）', 500);
+            }
+            if (archiveSize >= LANZOU_MAX_ARCHIVE_BYTES) {
+                throw lanzouError('压缩后为 ' + (archiveSize / 1024 / 1024).toFixed(1) + ' MB，超过蓝奏云免费版单文件 ' + CONFIG.LANZOU_MAX_MB + 'MB 上限，请压缩/拆分内容后再试', 413);
+            }
+            const uploaded = await lanzouUploadRaw(outFile, archiveName, CONFIG.LANZOU_FOLDER_ID || '-1');
+            const shareUrl = await lanzouShareUrlOf(uploaded.id);
+            const entry = {
+                id,
+                name: origName,
+                archiveName,
+                size: req.file.size,
+                archiveSize,
+                format: '7z',
+                storage: 'lanzou',
+                lanzouId: uploaded.id,
+                shareUrl,
+                createdAt: Date.now(),
+                uploader: req.user.username
+            };
+            const meta = await getFilesMeta();
+            meta[id] = entry;
+            await saveFilesMeta(meta);
+            res.json({ success: true, file: entry, url: '/api/files/' + id });
+            return;
+        }
         const parts = [];
         const fh = await fs.promises.open(outFile, 'r');
         try {
@@ -657,7 +817,7 @@ app.post('/api/files', isAdmin, (req, res, next) => {
         res.json({ success: true, file: entry, url: '/api/files/' + id });
     } catch (err) {
         console.error('附件上传错误:', err.message);
-        res.status(500).json({ error: '上传失败: ' + err.message });
+        res.status(err && err.status ? err.status : 500).json({ error: '上传失败: ' + err.message });
     } finally {
         try { if (inFile) await fs.promises.unlink(inFile); } catch (e) {}
         try { await fs.promises.unlink(outFile); } catch (e) {}
@@ -672,6 +832,12 @@ app.get('/api/files/:id', async (req, res) => {
         const meta = await getFilesMeta();
         const entry = meta[id];
         if (!entry) return res.status(404).json({ error: '附件不存在' });
+        if (entry.storage === 'lanzou') {
+            const target = entry.shareUrl || (entry.lanzouId ? ('https://www.lanzouo.com/' + entry.lanzouId) : '');
+            if (!target) return res.status(404).json({ error: '附件链接不存在' });
+            res.setHeader('Cache-Control', 'no-store');
+            return res.redirect(302, target);
+        }
         const archiveName = entry.archiveName || (safeArchiveName(entry.name) + '.7z');
         const chunks = Number(entry.chunks) || 0;
         res.setHeader('Content-Type', 'application/x-7z-compressed');
@@ -744,7 +910,7 @@ async function isSuperAdmin(req, res, next) {
 
 // ---------- 健康检查 ----------
 app.get('/api/health', (req, res) => {
-    res.json({ ok: true, storage: 'github', repo: CONFIG.GITHUB_REPO, branch: CONFIG.GITHUB_BRANCH });
+    res.json({ ok: true, storage: 'github', repo: CONFIG.GITHUB_REPO, branch: CONFIG.GITHUB_BRANCH, fileStorage: FILE_STORAGE });
 });
 
 // ---------- 认证 ----------
@@ -1222,7 +1388,7 @@ app.get('/api/bootstrap', async (req, res) => {
                 };
             }
         }
-        res.json({ config, posts, auth, githubAuth: { enabled: GITHUB_OAUTH_ENABLED }, microsoftAuth: { enabled: MICROSOFT_OAUTH_ENABLED } });
+        res.json({ config, posts, auth, githubAuth: { enabled: GITHUB_OAUTH_ENABLED }, microsoftAuth: { enabled: MICROSOFT_OAUTH_ENABLED }, fileStorage: FILE_STORAGE, lanzouMaxMB: CONFIG.LANZOU_MAX_MB });
     } catch (err) {
         console.error('bootstrap 错误:', err.message);
         res.status(500).json({ error: '初始化失败: ' + err.message });

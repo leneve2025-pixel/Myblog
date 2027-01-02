@@ -25,3 +25,9 @@ services:
         sync: false
       - key: MICROSOFT_TENANT
         value: common
+      - key: FILE_STORAGE
+        value: github
+      - key: LANZOU_COOKIE
+        sync: false
+      - key: LANZOU_FOLDER_ID
+        value: -1

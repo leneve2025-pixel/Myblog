@@ -19,6 +19,10 @@
 | `GITHUB_REPO` | `leneve2025-pixel/Myblogdata` | 数据仓库 `owner/repo` |
 | `GITHUB_BRANCH` | `main` | 数据分支 |
 | `GITHUB_DATA_PREFIX` | 空 | 数据在仓库内的子目录（可选） |
+| `FILE_STORAGE` | `github` | 附件存储：`github`（压缩包分片写入数据仓库）或 `lanzou`（压缩后上传蓝奏云，需 <100MB） |
+| `LANZOU_COOKIE` | 空 | `FILE_STORAGE=lanzou` 时必填：登录蓝奏云后的浏览器 Cookie（含 `ylogin`、`phpdisk_info`、`PHPSESSID`） |
+| `LANZOU_FOLDER_ID` | `-1` | 蓝奏云目标文件夹 id（`-1` 为根目录） |
+| `LANZOU_SHARE_DOMAIN` | `https://www.lanzouo.com` | 取不到分享域名时的回退域名 |
 | `SESSION_SECRET` | 内置 | 会话加密密钥，建议部署时改成随机串 |
 | `SUPER_ADMIN_USER` / `SUPER_ADMIN_PASS` | `xiaohai` / `114514` | 初始超管（首次初始化生效，**上线后请改密码**） |
 | `PORT` | `3000` | 监听端口 |
@@ -88,6 +92,14 @@ npm start                  # http://localhost:3000
 
 - 原树莓派 SSH 部署方式已移除（Render 无法直连树莓派）；`deploy.js` / `上传.bat` 为旧版树莓派脚本，可忽略。
 - 图片上传经 GitHub 存储，单文件建议 ≤ 5MB。
+
+## 附件上传（自动压缩 + 蓝奏云存储）
+
+- 上传附件后服务端自动用 **7z（LZMA2，`-mx=9` 极限压缩）** 压缩，单个原始文件需小于 550MB。
+- `FILE_STORAGE=github`（默认）：压缩包按 40MB 分片写入数据仓库，下载 `GET /api/files/:id` 时拼接返回 `.7z`。
+- `FILE_STORAGE=lanzou`：压缩包必须小于 **100MB**（蓝奏云免费版单文件上限），超过会直接返回 413 并提示压缩后体积；不超过则通过蓝奏云网页接口上传到蓝奏云，`GET /api/files/:id` 会 302 跳到蓝奏云分享页，读者在蓝奏云页面下载。
+- 蓝奏云接入用的是网页端非官方接口，需要 `LANZOU_COOKIE`（登录后浏览器 Cookie）；接口或 Cookie 失效时上传会返回明确的失败原因，改回 `FILE_STORAGE=github` 即可退回分片方案。
+- 本地联调可用 `LANZOU_API_BASE` 指向模拟服务；`LANZOU_MAX_MB` 可改上限（默认 100）。
 
 ## 本地草稿
 

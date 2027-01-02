@@ -939,7 +939,7 @@
                             上传附件
                             <input type="file" id="file-upload" style="display:none;" />
                         </label>
-                        <span class="hint-text">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB</span>
+                        <span class="hint-text" id="attach-hint">上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB</span>
                     </div>
                     <div id="attach-list" class="attach-list"></div>
                 </div>
@@ -1046,6 +1046,8 @@
     let currentUser = null;
     let githubAuthEnabled = false;
     let microsoftAuthEnabled = false;
+    let fileStorage = 'github';
+    let lanzouMaxMB = 100;
     let posts = [];
     let currentView = 'home';
     let blogTitle = '我的博客';
@@ -1122,7 +1124,7 @@
             <a class="attach-item" href="${API_BASE}/files/${encodeURIComponent(f.id)}" download>
                 <span class="attach-ic">📦</span>
                 <span class="attach-info"><b>${escapeHtml(f.archiveName || ((f.name || 'file') + '.7z'))}</b><small>${escapeHtml(f.name || '')} · 原 ${fmtSize(f.size)} → 压缩后 ${fmtSize(f.archiveSize)}</small></span>
-                <span class="attach-dl">下载</span>
+                <span class="attach-dl">${f.storage === 'lanzou' ? '蓝奏云下载' : '下载'}</span>
             </a>`).join('')}
         </div>`;
     }
@@ -1575,7 +1577,7 @@
             if (!data.success) throw new Error(data.error || '上传失败');
             pendingFiles.push(data.file);
             renderAttachList();
-            showToast('已压缩为 7z 并上传：' + data.file.archiveName + '（' + fmtSize(data.file.size) + ' → ' + fmtSize(data.file.archiveSize) + '）', 'success');
+            showToast((data.file.storage === 'lanzou' ? '已压缩并上传到蓝奏云：' : '已压缩为 7z 并上传：') + data.file.archiveName + '（' + fmtSize(data.file.size) + ' → ' + fmtSize(data.file.archiveSize) + '）', 'success');
         } catch (err) {
             renderAttachList();
             showToast('上传失败: ' + err.message, 'error');
@@ -2427,6 +2429,16 @@
                 if (mbtn) {
                     mbtn.style.display = microsoftAuthEnabled ? 'block' : 'none';
                     mbtn.href = BASE_PATH + '/api/auth/microsoft/start';
+                }
+            }
+            if (data.fileStorage) {
+                fileStorage = data.fileStorage === 'lanzou' ? 'lanzou' : 'github';
+                lanzouMaxMB = Number(data.lanzouMaxMB) || 100;
+                const hint = document.getElementById('attach-hint');
+                if (hint) {
+                    hint.textContent = fileStorage === 'lanzou'
+                        ? ('上传后自动压缩为 7z（LZMA2 最高压缩率）；压缩包需小于 ' + lanzouMaxMB + 'MB（蓝奏云免费版单文件上限），超过会提示失败；下载会跳转到蓝奏云分享页')
+                        : '上传后自动压缩为 7z（LZMA2 最高压缩率），读者下载得到压缩包；单个文件需小于 550MB';
                 }
             }
 
