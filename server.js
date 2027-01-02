@@ -571,22 +571,20 @@ async function lanzouApiPost(pathname, fields) {
 // 流式 multipart 上传到 /fileup.php（task=1），返回蓝奏云文件 id
 function lanzouUploadRaw(filePath, fileName, folderId) {
     return new Promise((resolve, reject) => {
-        const target = new URL(lanzouBase() + '/fileup.php');
+        const target = new URL(lanzouBase() + '/html5up.php');
         const boundary = '----myblog' + crypto.randomBytes(12).toString('hex');
         const safeName = String(fileName).replace(/["\r\n\\]/g, '_');
         const fields = [
             ['task', '1'],
             ['vie', '2'],
             ['ve', '2'],
-            ['id', 'WU_FILE_0'],
-            ['folder_id_bb_n', String(folderId)],
-            ['name', safeName]
+            ['folder_id_bb_n', String(folderId)]
         ];
         let head = '';
         for (const [k, v] of fields) {
             head += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + v + '\r\n';
         }
-        head += '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + safeName + '"\r\nContent-Type: application/octet-stream\r\n\r\n';
+        head += '--' + boundary + '\r\nContent-Disposition: form-data; name="upload_file"; filename="' + safeName + '"\r\nContent-Type: application/octet-stream\r\n\r\n';
         const tail = '\r\n--' + boundary + '--\r\n';
         const headBuf = Buffer.from(head, 'utf8');
         const tailBuf = Buffer.from(tail, 'utf8');
@@ -608,6 +606,7 @@ function lanzouUploadRaw(filePath, fileName, folderId) {
                 try { data = JSON.parse(text); } catch (e) {}
                 if (!data) return reject(lanzouError('蓝奏云上传返回异常（HTTP ' + res.statusCode + '）：' + text.replace(/\s+/g, ' ').slice(0, 140)));
                 if (Number(data.zt) !== 1) {
+                    if (Number(data.zt) === 9) return reject(lanzouError('蓝奏云上传失败：登录状态已失效（LANZOU_COOKIE 过期），请重新获取 Cookie', 401));
                     const info = typeof data.info === 'string' ? data.info : (typeof data.text === 'string' ? data.text : JSON.stringify(data.info || data.text || data).slice(0, 160));
                     return reject(lanzouError('蓝奏云上传失败：' + info));
                 }
